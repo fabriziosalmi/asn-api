@@ -324,7 +324,7 @@ docker-compose logs -f asn-ingestor
 ## Support
 
 For issues or questions:
-1. Check [STATUS.md](./STATUS.md) for known limitations
+1. Check [Troubleshooting](#troubleshooting) above for common issues
 2. Review logs: `docker-compose logs <service>`
 3. Verify configuration in docker-compose.yml
 4. Consult documentation in [docs/](./docs/)
