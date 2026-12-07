@@ -29,6 +29,6 @@ RUN chown -R appuser:appuser /app
 USER appuser
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD python -c "from clickhouse_driver import Client; Client(host='db-timeseries').execute('SELECT 1')" || exit 1
+    CMD python -c "import os; from clickhouse_driver import Client; Client(host=os.getenv('DB_TS_HOST', 'db-timeseries'), user=os.getenv('CLICKHOUSE_USER', 'default'), password=os.getenv('CLICKHOUSE_PASSWORD', '')).execute('SELECT 1')" || exit 1
 
 CMD ["python", "start_ingestion_stream.py"]

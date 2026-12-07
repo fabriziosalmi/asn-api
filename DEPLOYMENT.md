@@ -102,19 +102,49 @@ sudo chown -R 999:999 /data/asn-platform/redis       # Redis UID
 ```bash
 #!/bin/bash
 # /usr/local/bin/backup-asn-platform.sh
+set -euo pipefail
 
-BACKUP_DIR="/backup/asn-platform/$(date +%Y%m%d)"
+cd /path/to/asn-api   # the directory holding docker-compose.yml
+STAMP=$(date +%Y%m%d-%H%M%S)
+BACKUP_DIR=/backup/asn-platform
 mkdir -p "$BACKUP_DIR"
 
-# PostgreSQL backup
-docker-compose exec -T db-metadata pg_dump -U asn_admin asn_registry | \
-    gzip > "$BACKUP_DIR/postgres.sql.gz"
+# PostgreSQL
+docker compose exec -T db-metadata \
+    sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" "$POSTGRES_DB"' |
+    gzip > "$BACKUP_DIR/postgres-$STAMP.sql.gz"
 
-# ClickHouse backup
-docker-compose exec -T db-timeseries clickhouse-client --query="BACKUP DATABASE default TO Disk('default', '$BACKUP_DIR/clickhouse')"
+# ClickHouse: written to the clickhouse_backups volume, then moved to the host
+docker compose exec -T db-timeseries clickhouse-client \
+    --query="BACKUP DATABASE default TO Disk('backups', 'clickhouse-$STAMP.zip')"
+docker compose cp "db-timeseries:/backups/clickhouse-$STAMP.zip" "$BACKUP_DIR/"
+docker compose exec -T db-timeseries rm "/backups/clickhouse-$STAMP.zip"
 
 # Retain last 7 days
-find /backup/asn-platform -type d -mtime +7 -exec rm -rf {} \;
+find "$BACKUP_DIR" -type f -mtime +7 -delete
+```
+
+#### Restore
+
+Restore into a database that has no data yet (for ClickHouse this is required: it
+refuses to restore over non-empty tables). Stop the writers first, and replace
+`STAMP` with the timestamp of the backup.
+
+```bash
+docker compose stop asn-api asn-engine asn-ingestor
+
+gunzip -c /backup/asn-platform/postgres-STAMP.sql.gz |
+    docker compose exec -T db-metadata \
+    sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+
+docker compose cp /backup/asn-platform/clickhouse-STAMP.zip db-timeseries:/backups/
+# the copy keeps the host owner and mode; the server must be able to read it
+docker compose exec -T -u root db-timeseries \
+    chown clickhouse:clickhouse /backups/clickhouse-STAMP.zip
+docker compose exec -T db-timeseries clickhouse-client \
+    --query="RESTORE DATABASE default FROM Disk('backups', 'clickhouse-STAMP.zip')"
+
+docker compose start asn-api asn-engine asn-ingestor
 ```
 
 Add to crontab:
@@ -147,7 +177,7 @@ Add to crontab:
 #!/bin/bash
 # /usr/local/bin/check-asn-health.sh
 
-HEALTH_URL="http://localhost:8080/health"
+HEALTH_URL="http://localhost/health"   # the proxy publishes port 80
 ALERT_EMAIL="admin@yourdomain.com"
 
 if ! curl -sf "$HEALTH_URL" > /dev/null; then

@@ -33,6 +33,12 @@ All notable changes to the ASN Risk Intelligence Platform.
 - CINS and URLhaus addresses are matched when they fall inside an announced
   prefix (longest match), not only when they equal its network address. Expect
   more malware detections, and therefore lower scores for the origins involved.
+- The ingestor healthcheck authenticates to ClickHouse.
+- The documented ClickHouse backup works (a dedicated `backups` disk and volume),
+  restore is documented, and the health check script uses the published port.
+- `asn-api` and `asn-engine` have no fixed `container_name`, so `--scale` works.
+  Scripts that addressed `asn_api_gateway` or `asn_worker_scoring` must use the
+  service name.
 
 ## [Unreleased] - Audit remediation, first pass (Sep 2026)
 ### Fixed
