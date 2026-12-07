@@ -14,7 +14,7 @@ The ASN Risk Platform follows a microservices architecture optimized for high-th
 ┌─────────────────────────────────────────────────────────────┐
 │                        INGESTOR                              │
 │  • WebSocket client for BGP stream                          │
-│  • Threat feed fetcher (Spamhaus, URLhaus)                  │
+│  • Threat feed fetcher (Spamhaus DROP, CINS Army)           │
 │  • Batch writer for ClickHouse                              │
 └─────────────────────────────────────────────────────────────┘
                              │

@@ -71,10 +71,8 @@ Triggered by Celery beat scheduler or on-demand:
 
 | Feed | Type | Update Interval |
 |------|------|-----------------|
-| Spamhaus DROP | IP blocklist | 1 hour |
-| Spamhaus EDROP | ASN blocklist | 1 hour |
-| URLhaus | Malware URLs | 1 hour |
-| PhishTank | Phishing URLs | 1 hour |
+| Spamhaus DROP | IP blocklist | 6 hours |
+| CINS Army | Bad-reputation IP addresses | 6 hours |
 
 ### Processing Pipeline
 
