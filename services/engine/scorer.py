@@ -585,12 +585,16 @@ class RiskScorer:
         }
 
     def _ch_scalar(self, query: str, params: dict, default: int = 0) -> int:
+        """One value from ClickHouse, `default` when there is no row. A failed
+        query raises: a score computed from an invented 0 would be saved over a
+        real one."""
         try:
             result = self.ch_client.execute(query, params)
-            if result and result[0][0] is not None:
-                return result[0][0]
         except Exception as e:
             logger.error("ch_query_error", extra={"query": query[:80], "error": str(e)})
+            raise
+        if result and result[0][0] is not None:
+            return result[0][0]
         return default
 
     def _analyze_bgp_communities(self, asn: int) -> int:

@@ -26,6 +26,10 @@ All notable changes to the ASN Risk Intelligence Platform.
 - Whitelisting an ASN that was never scored no longer returns 500, and a
   whitelisted ASN gets score 100 at once instead of at its next rescoring.
 - `/v1/stream` delivers score updates: the engine now publishes them.
+- A failed ClickHouse query aborts the scoring instead of being read as 0, so the
+  previous score is kept.
+- With AS path prepending the recorded upstream was the origin itself. Rows
+  already stored keep the old value until they expire (90 days).
 
 ## [Unreleased] - Audit remediation, first pass (Sep 2026)
 ### Fixed

@@ -126,7 +126,9 @@ class DataIngestor:
                 return None
 
             origin_asn = path[-1]
-            upstream_asn = path[-2] if len(path) > 1 else 0
+            # The origin may repeat itself (prepending), so the upstream is the
+            # first hop that differs from it, not simply the second to last.
+            upstream_asn = next((hop for hop in reversed(path) if hop != origin_asn), 0)
 
             announcements = msg.get("announcements", [])
             if not announcements:
