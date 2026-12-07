@@ -353,3 +353,17 @@ def test_rpki_percentages():
         25.0,
         50.0,
     )
+
+
+def test_engine_database_url_names_the_installed_driver():
+    """SQLAlchemy picks a default driver for a bare postgresql:// URL, and 2.1
+    changed it to one the image does not install. The URL must name psycopg2."""
+    from sqlalchemy.engine import make_url
+
+    with patch("scorer.create_engine") as engine, patch("scorer.Client"), patch(
+        "scorer.redis.Redis"
+    ):
+        RiskScorer()
+
+    url = make_url(engine.call_args.args[0])
+    assert url.drivername == "postgresql+psycopg2"

@@ -53,7 +53,7 @@ ASN_MAX = 4294967295
 class RiskScorer:
     def __init__(self) -> None:
         self.pg_engine = create_engine(
-            f"postgresql://{settings.postgres_user}:{PG_PASS_SAFE}@{settings.db_meta_host}/{settings.postgres_db}",
+            f"postgresql+psycopg2://{settings.postgres_user}:{PG_PASS_SAFE}@{settings.db_meta_host}/{settings.postgres_db}",
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_pre_ping=True,
