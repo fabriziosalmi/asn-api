@@ -6,6 +6,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# .env holds every credential of the stack: readable by its owner only.
+umask 077
+
 if [ -f .env ]; then
   echo "refusing to overwrite existing .env (remove it first if you really mean to)" >&2
   exit 1
@@ -18,12 +21,14 @@ fi
 gen() { openssl rand -hex "$1"; }
 
 api_key=$(gen 32)          # 64 hex chars
+admin_key=$(gen 32)
 pg_pass=$(gen 24)
 ch_pass=$(gen 24)
 grafana_pass=$(gen 24)
 
 sed \
   -e "s|API_SECRET_KEY=.*|API_SECRET_KEY=${api_key}|" \
+  -e "s|API_ADMIN_KEY=.*|API_ADMIN_KEY=${admin_key}|" \
   -e "s|POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pass}|" \
   -e "s|CLICKHOUSE_PASSWORD=.*|CLICKHOUSE_PASSWORD=${ch_pass}|" \
   -e "s|GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=${grafana_pass}|" \

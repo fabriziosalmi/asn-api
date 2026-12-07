@@ -66,7 +66,7 @@ The WebSocket endpoint at `WS /v1/stream` delivers score change events in real t
 
 ### Connection
 
-Authenticate with the `X-API-Key` handshake header (preferred — keeps the key out of URLs and proxy logs). A `?api_key=YOUR_KEY` query parameter is accepted as a fallback for clients that cannot set handshake headers.
+Authenticate with the `X-API-Key` handshake header. Browser clients, which cannot set headers, offer the subprotocols `["x-api-key", KEY]`. The key is not accepted in the URL.
 
 ```
 ws://your-asn-api-host/api/v1/stream       (header: X-API-Key: YOUR_KEY)

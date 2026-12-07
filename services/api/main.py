@@ -33,10 +33,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from clickhouse_driver import Client
-from typing import List, Optional, Dict
+from typing import Annotated, List, Optional, Dict
 import redis.asyncio as aioredis
 import asyncio
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -233,25 +234,62 @@ app.add_middleware(
 # --- Observability: Metrics (Prometheus) ---
 Instrumentator().instrument(app).expose(app)
 
+
+class _RedactQueryKey(logging.Filter):
+    """uvicorn logs the full query string. A client still sending the old
+    `?api_key=` form is refused, and its key must not be written down."""
+
+    PATTERN = re.compile(r"(api_key=)[^&\s\"]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self.PATTERN.sub(r"\1***", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        return True
+
+
+for _name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_name).addFilter(_RedactQueryKey())
+
 # --- Security ---
+WS_KEY_SUBPROTOCOL = "x-api-key"
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-def _verify_api_key(provided: str | None) -> bool:
-    """Constant-time comparison to prevent timing side-channel attacks.
-    Returns True only if `provided` matches the configured secret exactly."""
-    if not provided or not settings.api_secret_key:
+def _matches_key(provided: str | None, expected: str | None) -> bool:
+    """Constant-time comparison to prevent timing side-channel attacks."""
+    if not provided or not expected:
         return False
-    return hmac.compare_digest(
-        provided.encode("utf-8"),
-        settings.api_secret_key.encode("utf-8"),
-    )
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
+def _verify_api_key(provided: str | None) -> bool:
+    """True only if `provided` matches the configured read key exactly."""
+    return _matches_key(provided, settings.api_secret_key)
 
 
 async def get_api_key(request: Request, api_key_header: str = Security(api_key_header)):
     if not _verify_api_key(api_key_header):
         logger.warning("auth_failure", extra={"ip": _client_ip(request)})
         raise HTTPException(status_code=403, detail="Invalid or Missing API Key")
+    return api_key_header
+
+
+async def get_admin_key(
+    request: Request, api_key_header: str = Security(api_key_header)
+):
+    """Guards changes. The read key is spread across firewalls and dashboards,
+    so it must not be able to take an ASN out of the block feed."""
+    if not settings.api_admin_key:
+        raise HTTPException(
+            status_code=403,
+            detail="Whitelist changes are disabled: API_ADMIN_KEY is not set",
+        )
+    if not _matches_key(api_key_header, settings.api_admin_key):
+        logger.warning("admin_auth_failure", extra={"ip": _client_ip(request)})
+        raise HTTPException(status_code=403, detail="Admin API Key required")
     return api_key_header
 
 
@@ -382,7 +420,9 @@ class WhitelistRequest(BaseModel):
 
 
 class BulkAnalysisRequest(BaseModel):
-    asns: List[int] = Field(..., max_length=1000)
+    asns: List[Annotated[int, Field(ge=ASN_MIN, le=ASN_MAX)]] = Field(
+        ..., max_length=1000
+    )
 
 
 # --- Helpers ---
@@ -891,9 +931,9 @@ async def get_asn_score(
 @app.get("/v1/asn/{asn}/history", response_model=PaginatedHistory, tags=["Analytics"])
 async def get_asn_history(
     asn: int,
-    days: int = 30,
+    days: Annotated[int, Query(ge=1)] = 30,
     offset: int = 0,
-    limit: int = 200,
+    limit: Annotated[int, Query(ge=1)] = 200,
     api_key: str = Depends(get_api_key),
 ):
     """
@@ -946,7 +986,7 @@ async def get_asn_history(
 
 @app.post("/v1/whitelist", tags=["System"])
 async def add_to_whitelist(
-    req: WhitelistRequest, request: Request, api_key: str = Depends(get_api_key)
+    req: WhitelistRequest, request: Request, api_key: str = Depends(get_admin_key)
 ):
     """Whitelist an ASN to exclude it from risk scoring."""
     trace_id = getattr(request.state, "trace_id", "")
@@ -1197,9 +1237,9 @@ async def get_asn_score_compat(
 @app.get("/asn/{asn}/history", tags=["Analytics"], include_in_schema=False)
 async def get_asn_history_compat(
     asn: int,
-    days: int = 30,
+    days: Annotated[int, Query(ge=1)] = 30,
     offset: int = 0,
-    limit: int = 200,
+    limit: Annotated[int, Query(ge=1)] = 200,
     api_key: str = Depends(get_api_key),
 ):
     return await get_asn_history(asn, days, offset, limit, api_key)
@@ -1207,7 +1247,7 @@ async def get_asn_history_compat(
 
 @app.post("/whitelist", tags=["System"], include_in_schema=False)
 async def add_to_whitelist_compat(
-    req: WhitelistRequest, request: Request, api_key: str = Depends(get_api_key)
+    req: WhitelistRequest, request: Request, api_key: str = Depends(get_admin_key)
 ):
     return await add_to_whitelist(req, request, api_key)
 
@@ -1263,27 +1303,32 @@ async def get_edl_feed(
 
 
 @app.websocket("/v1/stream")
-async def websocket_firehose(
-    websocket: WebSocket, api_key: Optional[str] = Query(default=None)
-):
+async def websocket_firehose(websocket: WebSocket):
     """
     Real-time firehose of ASN score updates over WebSocket.
 
-    Auth: prefer the `X-API-Key` handshake header (keeps the secret out of URLs
-    and proxy access logs). The `api_key` query param remains as a fallback for
-    browser clients that cannot set handshake headers.
+    Auth: the `X-API-Key` handshake header. Browsers cannot set headers on a
+    WebSocket, so they offer the subprotocols `x-api-key` and the key:
+    `new WebSocket(url, ["x-api-key", KEY])`. The key is never read from the
+    URL, which ends up in access logs.
 
     Architecture: bounded asyncio.Queue + producer/consumer task split.
     - QUEUE_MAX: max messages buffered per connection; excess drops the client (OOM guard).
     - SEND_TIMEOUT: force-disconnect stalled clients that can't drain their TCP buffer in time.
     - HEARTBEAT_INTERVAL: periodic ping to reap zombie connections (silent disconnects).
     """
-    provided_key = websocket.headers.get("x-api-key") or api_key
-    await websocket.accept()
+    provided_key = websocket.headers.get("x-api-key")
+    subprotocol = None
+    offered = websocket.headers.get("sec-websocket-protocol", "")
+    parts = [part.strip() for part in offered.split(",")]
+    if not provided_key and len(parts) == 2 and parts[0] == WS_KEY_SUBPROTOCOL:
+        subprotocol, provided_key = parts
+    # Closing before accept refuses the handshake itself.
     if not _verify_api_key(provided_key):
         logger.warning("ws_auth_failure")
         await websocket.close(code=1008)
         return
+    await websocket.accept(subprotocol=subprotocol)
 
     QUEUE_MAX = 100
     SEND_TIMEOUT = 5.0

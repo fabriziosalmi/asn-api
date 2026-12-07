@@ -9,6 +9,8 @@ from unittest.mock import MagicMock, patch, AsyncMock
 # API_SECRET_KEY must satisfy the settings min_length=32 constraint.
 TEST_API_SECRET = "test-secret-key-padding-to-32bytes!!"
 os.environ.setdefault("API_SECRET_KEY", TEST_API_SECRET)
+TEST_ADMIN_SECRET = "test-admin-key-padding-to-32-bytes!!"
+os.environ["API_ADMIN_KEY"] = TEST_ADMIN_SECRET
 os.environ.setdefault("POSTGRES_USER", "test_user")
 os.environ.setdefault("POSTGRES_PASSWORD", "test_pass")
 os.environ.setdefault("POSTGRES_DB", "test_db")
@@ -95,3 +97,8 @@ def client():
 @pytest.fixture
 def api_key():
     return TEST_API_SECRET
+
+
+@pytest.fixture
+def admin_key():
+    return TEST_ADMIN_SECRET

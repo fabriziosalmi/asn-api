@@ -1,6 +1,8 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
-from pydantic import Field
+from typing import Optional
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -31,6 +33,11 @@ class Settings(BaseSettings):
         min_length=32,
         description="API authentication key (minimum 32 characters)",
     )
+    api_admin_key: Optional[str] = Field(
+        default=None,
+        min_length=32,
+        description="Key for whitelist changes; unset means they are refused",
+    )
     cache_ttl: int = Field(
         default=60, ge=0, le=3600, description="Cache TTL in seconds"
     )
@@ -50,4 +57,34 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=20, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=50)
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+    # hide_input_in_errors: a validation error is printed at startup, and by
+    # default it quotes the rejected value, which here is a secret.
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "extra": "ignore",
+        "hide_input_in_errors": True,
+    }
+
+    @field_validator("api_admin_key", mode="before")
+    @classmethod
+    def _empty_admin_key_is_unset(cls, value):
+        # docker compose substitutes an unset variable with an empty string.
+        return value or None
+
+    @field_validator(
+        "postgres_password", "clickhouse_password", "api_secret_key", "api_admin_key"
+    )
+    @classmethod
+    def _reject_placeholder(cls, value):
+        if value and value.upper().startswith("CHANGE_ME"):
+            raise ValueError(
+                "still the placeholder from .env.example (run `make secrets`)"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _admin_key_is_distinct(self):
+        if self.api_admin_key == self.api_secret_key:
+            raise ValueError("API_ADMIN_KEY must differ from API_SECRET_KEY")
+        return self

@@ -205,11 +205,13 @@ curl -X POST \
 
 Add an ASN to the ignore list (score set to 100). Automatically invalidates the cache for this ASN.
 
+This route changes what the firewall feed blocks, so it requires the admin key (`API_ADMIN_KEY`), not the read key. If `API_ADMIN_KEY` is not configured, the route answers `403`.
+
 ### Request
 
 ```bash
 curl -X POST \
-  -H "X-API-Key: $API_KEY" \
+  -H "X-API-Key: $ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d '{"asn": 64512, "reason": "Internal network"}' \
   http://localhost:80/api/v1/whitelist
@@ -545,16 +547,16 @@ Authentication uses the `X-API-Key` handshake header (preferred). An `api_key` q
 ### Connection
 
 ```
-# Preferred — key in the handshake header
+# Key in the handshake header
 ws://localhost:80/api/v1/stream        (header: X-API-Key: YOUR_KEY)
 
-# Fallback — key in the query string
-ws://localhost:80/api/v1/stream?api_key=YOUR_KEY
+# Browsers cannot set headers: offer two subprotocols instead
+new WebSocket(url, ["x-api-key", "YOUR_KEY"])
 ```
 
 ### Authentication
 
-Supply the key via the `X-API-Key` header or the `api_key` query parameter. The connection is closed with code `1008` (Policy Violation) if the key is missing or invalid.
+Supply the key via the `X-API-Key` header, or as the second of the subprotocols `x-api-key, <key>`. The key is not accepted in the URL, which ends up in access logs. A missing or invalid key refuses the handshake (code `1008`).
 
 ### Message Format
 
@@ -588,8 +590,8 @@ import websockets
 import json
 
 async def stream_updates():
-    url = "ws://localhost:80/api/v1/stream?api_key=YOUR_KEY"
-    async with websockets.connect(url) as ws:
+    url = "ws://localhost:80/api/v1/stream"
+    async with websockets.connect(url, additional_headers={"X-API-Key": "YOUR_KEY"}) as ws:
         async for raw in ws:
             msg = json.loads(raw)
             if msg.get("type") == "ping":
@@ -602,7 +604,7 @@ asyncio.run(stream_updates())
 ### Example (JavaScript)
 
 ```javascript
-const ws = new WebSocket('ws://localhost:80/api/v1/stream?api_key=YOUR_KEY');
+const ws = new WebSocket('ws://localhost:80/api/v1/stream', ['x-api-key', 'YOUR_KEY']);
 
 ws.onmessage = (event) => {
   const msg = JSON.parse(event.data);

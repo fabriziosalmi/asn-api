@@ -32,9 +32,8 @@ The ASN Risk Intelligence Platform assesses the security and stability risk of A
 git clone https://github.com/fabriziosalmi/asn-api.git
 cd asn-api
 
-# Configure environment
-cp .env.example .env
-# Edit .env with your credentials (POSTGRES_PASSWORD, API_SECRET_KEY, etc.)
+# Configure environment: writes .env with generated passwords and keys
+./scripts/generate-secrets.sh
 
 # Start all services
 docker-compose up --build
@@ -96,7 +95,7 @@ All API endpoints require an API key passed via the `X-API-Key` header.
 | `POST` | `/v1/tools/bulk-risk-check` | Bulk analysis (max 1000 ASNs) |
 | `POST` | `/v1/whitelist` | Add ASN to whitelist |
 | `GET` | `/feeds/edl` | Firewall EDL feed (plain text, requires `X-API-Key`) |
-| `WebSocket` | `/v1/stream` | Real-time score update firehose (auth via `X-API-Key` header, or `?api_key=` fallback) |
+| `WebSocket` | `/v1/stream` | Real-time score update firehose (auth via `X-API-Key` header, or the `x-api-key` subprotocol from browsers) |
 | `GET` | `/health` | Health check (no auth) |
 | `GET` | `/api/docs` | Swagger UI |
 | `GET` | `/api/redoc` | ReDoc |
@@ -210,10 +209,10 @@ Every ASN starts at 100. The engine applies 22 additive rules (20 penalties, 2 b
 
 ## Configuration
 
-All services use validated configuration via Pydantic Settings. Copy `.env.example` to `.env` and fill in your values:
+All services use validated configuration via Pydantic Settings. Generate `.env` from `.env.example` with fresh secrets (the `CHANGE_ME` placeholders are refused at startup):
 
 ```bash
-cp .env.example .env
+make secrets
 ```
 
 ### Required Variables
@@ -223,6 +222,7 @@ cp .env.example .env
 | `POSTGRES_USER` | PostgreSQL username |
 | `POSTGRES_PASSWORD` | PostgreSQL password |
 | `API_SECRET_KEY` | API authentication key (use `openssl rand -hex 32`) |
+| `API_ADMIN_KEY` | Separate key for whitelist changes; if empty they are refused |
 
 ### Optional Variables
 
