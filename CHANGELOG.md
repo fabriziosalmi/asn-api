@@ -20,6 +20,10 @@ All notable changes to the ASN Risk Intelligence Platform.
   with 422 instead of failing in the database.
 - Spamhaus entries broader than /8 (IPv4) are rejected.
 
+### Removed
+- The URLhaus feed. Its legacy export URL answers 410 Gone, so it was no longer
+  delivering any data.
+
 ### Fixed
 - The engine and the Alembic migrations name the `psycopg2` driver, so a fresh
   build starts with SQLAlchemy 2.1.
@@ -30,7 +34,7 @@ All notable changes to the ASN Risk Intelligence Platform.
   previous score is kept.
 - With AS path prepending the recorded upstream was the origin itself. Rows
   already stored keep the old value until they expire (90 days).
-- CINS and URLhaus addresses are matched when they fall inside an announced
+- CINS addresses are matched when they fall inside an announced
   prefix (longest match), not only when they equal its network address. Expect
   more malware detections, and therefore lower scores for the origins involved.
 - A new ASN no longer gets the PeeringDB bonus before PeeringDB has answered,
@@ -38,6 +42,10 @@ All notable changes to the ASN Risk Intelligence Platform.
   already stored are not changed.
 - The documentation no longer lists the botnet C2, phishing, route withdrawal
   and Tier-1 rules: nothing feeds them, so they never change a score.
+- The first threat correlation waits 5 minutes for routes instead of running on
+  an empty table and then sleeping 6 hours. A cycle with no routes or a store
+  error is retried after 5 minutes, one with no feed answering after an hour.
+- A threat feed answering with an error status is logged.
 - The ingestor healthcheck authenticates to ClickHouse.
 - The documented ClickHouse backup works (a dedicated `backups` disk and volume),
   restore is documented, and the health check script uses the published port.

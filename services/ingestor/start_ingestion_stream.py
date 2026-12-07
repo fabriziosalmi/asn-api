@@ -3,7 +3,6 @@
 import asyncio
 import ipaddress
 import os
-import re
 import threading
 import time
 import json
@@ -31,6 +30,10 @@ REDIS_URL = os.getenv("BROKER_URL", "redis://broker-cache:6379/0")
 
 # --- Task interval constants ---
 THREAT_INTEL_INTERVAL = 21600  # 6 hours
+# Correlation needs a BGP view: on a fresh start there is none for a while.
+THREAT_INTEL_WARMUP = 300
+THREAT_INTEL_RETRY = 300  # no routes yet, or the store failed
+THREAT_FEED_RETRY = 3600  # no feed answered; do not hammer the providers
 ROUTE_LEAK_SCAN_INTERVAL = 300  # 5 minutes
 
 # --- ClickHouse deadlines ---
@@ -215,12 +218,30 @@ class DataIngestor:
     async def fetch_threat_intelligence(self) -> None:
         """Fetches REAL Threat Intel Feeds and correlates them. Runs every 6 hours."""
         logger.info("threat_intel_start")
+        await asyncio.sleep(THREAT_INTEL_WARMUP)
 
         while self.running:
+            delay = THREAT_INTEL_INTERVAL
             try:
+                # The active BGP view comes first: with nothing to correlate
+                # there is no reason to download the feeds.
+                query = """
+                SELECT prefix, argMax(asn, timestamp) as asn
+                FROM bgp_events
+                WHERE timestamp > now() - INTERVAL 1 HOUR
+                GROUP BY prefix
+                """
+                active_routes = await asyncio.get_running_loop().run_in_executor(
+                    None, lambda: self._ch_execute_sync(query)
+                )
+                if not active_routes:
+                    logger.warning("threat_intel_waiting reason=no_routes")
+                    await asyncio.sleep(THREAT_INTEL_RETRY)
+                    continue
+
                 threat_prefixes: set[str] = set()
                 threat_ips: set[str] = set()
-                stats = {"spamhaus": 0, "cins": 0, "urlhaus": 0}
+                stats = {"spamhaus": 0, "cins": 0}
 
                 # Source 1: Spamhaus DROP
                 try:
@@ -228,6 +249,7 @@ class DataIngestor:
                     r = requests.get(
                         "https://www.spamhaus.org/drop/drop.txt", timeout=15
                     )
+                    r.raise_for_status()  # a refused feed must be logged
                     if r.status_code == 200:
                         for line in r.text.splitlines():
                             if line.strip() and not line.startswith(";"):
@@ -251,6 +273,7 @@ class DataIngestor:
                     r = requests.get(
                         "https://cinsscore.com/list/ci-badguys.txt", timeout=15
                     )
+                    r.raise_for_status()  # a refused feed must be logged
                     if r.status_code == 200:
                         for line in r.text.splitlines():
                             ip = line.strip()
@@ -260,39 +283,14 @@ class DataIngestor:
                 except Exception as e:
                     logger.warning("threat_fetch_failed source=cins error=%s", e)
 
-                # Source 3: URLHaus
-                try:
-                    logger.info("threat_fetch source=urlhaus")
-                    r = requests.get(
-                        "https://urlhaus.abuse.ch/downloads/text_online/", timeout=15
-                    )
-                    if r.status_code == 200:
-                        found_ips = re.findall(
-                            r"https?://(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})", r.text
-                        )
-                        for ip in found_ips:
-                            threat_ips.add(ip)
-                            stats["urlhaus"] += 1
-                except Exception as e:
-                    logger.warning("threat_fetch_failed source=urlhaus error=%s", e)
-
                 logger.info(
                     "threat_fetch_complete stats=%s networks=%s ips=%s",
                     stats,
                     len(threat_prefixes),
                     len(threat_ips),
                 )
-
-                # Correlate with Active BGP view
-                query = """
-                SELECT prefix, argMax(asn, timestamp) as asn
-                FROM bgp_events
-                WHERE timestamp > now() - INTERVAL 1 HOUR
-                GROUP BY prefix
-                """
-                active_routes = await asyncio.get_running_loop().run_in_executor(
-                    None, lambda: self._ch_execute_sync(query)
-                )
+                if not threat_prefixes and not threat_ips:
+                    delay = THREAT_FEED_RETRY
 
                 logger.info(
                     "threat_correlation_start threats=%s routes=%s",
@@ -321,7 +319,7 @@ class DataIngestor:
                             source_match = "Spamhaus (Exact)"
 
                         if not source_match and route_prefix in host_routes:
-                            source_match = "CINS/URLHaus (Listed Host)"
+                            source_match = "CINS (Listed Host)"
 
                         if not source_match:
                             route_net = ipaddress.ip_network(route_prefix)
@@ -381,8 +379,9 @@ class DataIngestor:
 
             except Exception as e:
                 logger.error("threat_intel_error error=%s", e)
+                delay = THREAT_INTEL_RETRY
 
-            await asyncio.sleep(THREAT_INTEL_INTERVAL)
+            await asyncio.sleep(delay)
 
     async def scan_noisy_neighbors(self) -> None:
         """Periodically scans for high-volume ASNs and queues them for scoring."""
