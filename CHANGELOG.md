@@ -30,6 +30,9 @@ All notable changes to the ASN Risk Intelligence Platform.
   previous score is kept.
 - With AS path prepending the recorded upstream was the origin itself. Rows
   already stored keep the old value until they expire (90 days).
+- CINS and URLhaus addresses are matched when they fall inside an announced
+  prefix (longest match), not only when they equal its network address. Expect
+  more malware detections, and therefore lower scores for the origins involved.
 
 ## [Unreleased] - Audit remediation, first pass (Sep 2026)
 ### Fixed

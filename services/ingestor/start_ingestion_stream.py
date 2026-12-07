@@ -45,12 +45,43 @@ CH_SEND_RECEIVE_TIMEOUT = 120
 MIN_FEED_PREFIXLEN = {4: 8, 6: 16}
 
 
-def is_plausible_feed_network(value: str) -> bool:
+def is_plausible_feed_network(value: str, strict: bool = True) -> bool:
     try:
-        network = ipaddress.ip_network(value)
+        network = ipaddress.ip_network(value, strict=strict)
     except ValueError:
         return False
     return network.prefixlen >= MIN_FEED_PREFIXLEN[network.version]
+
+
+def routes_containing_hosts(hosts, prefixes) -> set[str]:
+    """The announced prefixes that carry at least one of the host addresses.
+
+    Each host is attributed to its longest matching prefix, the route traffic to
+    it would follow. Implausibly broad routes are ignored."""
+    table: dict[tuple[int, int], dict[int, str]] = {}
+    for prefix in prefixes:
+        if not is_plausible_feed_network(prefix, strict=False):
+            continue
+        net = ipaddress.ip_network(prefix, strict=False)
+        key = (net.version, net.prefixlen)
+        table.setdefault(key, {})[int(net.network_address)] = prefix
+    longest_first = sorted(table, key=lambda key: key[1], reverse=True)
+
+    matched: set[str] = set()
+    for host in hosts:
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            continue
+        for version, length in longest_first:
+            if version != address.version:
+                continue
+            shift = address.max_prefixlen - length
+            prefix = table[(version, length)].get(int(address) >> shift << shift)
+            if prefix:
+                matched.add(prefix)
+                break
+    return matched
 
 
 class DataIngestor:
@@ -278,6 +309,10 @@ class DataIngestor:
                     except ValueError:
                         pass
 
+                host_routes = routes_containing_hosts(
+                    threat_ips, [prefix for prefix, _ in active_routes]
+                )
+
                 for route_prefix, route_asn in active_routes:
                     try:
                         source_match = None
@@ -285,10 +320,8 @@ class DataIngestor:
                         if route_prefix in threat_prefixes:
                             source_match = "Spamhaus (Exact)"
 
-                        if not source_match:
-                            net_addr = route_prefix.split("/")[0]
-                            if net_addr in threat_ips:
-                                source_match = "CINS/URLHaus (NetAddr Match)"
+                        if not source_match and route_prefix in host_routes:
+                            source_match = "CINS/URLHaus (Listed Host)"
 
                         if not source_match:
                             route_net = ipaddress.ip_network(route_prefix)
