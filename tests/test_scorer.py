@@ -416,3 +416,30 @@ def test_publish_failure_does_not_fail_the_scoring():
     scorer = _scoring_scorer(False)
     scorer.redis_client.publish.side_effect = ConnectionError("down")
     assert scorer.calculate_score(64500) == 55
+
+
+def test_failed_clickhouse_query_aborts_the_scoring_without_saving():
+    scorer = _scoring_scorer(False)
+    del scorer._calculate_temporal_metrics  # run the real one
+    scorer.ch_client = type(scorer.redis_client)()
+
+    def _one_query_fails(query, params):
+        # Only a scalar query fails: the direct ones would raise on their own.
+        if "uniq(upstream_as)" in query:
+            raise ConnectionError("clickhouse down")
+        return []
+
+    scorer.ch_client.execute.side_effect = _one_query_fails
+
+    with pytest.raises(ConnectionError):
+        scorer.calculate_score(64500)
+
+    scorer._save_score.assert_not_called()
+    scorer.redis_client.publish.assert_not_called()
+
+
+def test_empty_clickhouse_result_is_still_the_default():
+    scorer = _scoring_scorer(False)
+    scorer.ch_client = type(scorer.redis_client)()
+    scorer.ch_client.execute.return_value = [(None,)]
+    assert scorer._ch_scalar("SELECT sum(x) FROM t", {}) == 0
