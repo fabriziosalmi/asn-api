@@ -44,6 +44,8 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./services/db-timeseries/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./services/db-timeseries/backup_disk.xml:/etc/clickhouse-server/config.d/backup_disk.xml:ro
+      - clickhouse_backups:/backups
     networks:
       - asn_backend
     healthcheck:
@@ -104,7 +106,6 @@ services:
   asn-engine:
     build:
       context: ./services/engine
-    container_name: asn_worker_scoring
     restart: unless-stopped
     depends_on:
       db-metadata:
@@ -139,7 +140,6 @@ services:
   asn-api:
     build:
       context: ./services/api
-    container_name: asn_api_gateway
     restart: always
     depends_on:
       db-metadata:
@@ -236,4 +236,5 @@ networks:
 volumes:
   postgres_data:
   clickhouse_data:
+  clickhouse_backups:
   grafana_data:

@@ -26,18 +26,18 @@ The first startup takes 2-3 minutes while containers initialize and BGP data beg
 docker-compose ps
 ```
 
-Expected output shows 8+ healthy containers:
+Expected output shows these eight services:
 
-| Container | Service | Status |
-|-----------|---------|--------|
-| asn_api_gateway | API | Healthy |
-| asn_worker_ingest | Ingestor | Healthy |
-| asn_worker_scoring | Engine | Healthy |
-| asn_db_meta | PostgreSQL | Healthy |
-| asn_db_history | ClickHouse | Healthy |
-| asn_broker | Redis | Healthy |
-| asn_viz | Grafana | Running |
-| asn_proxy | Nginx | Running |
+| Service | Role | Status |
+|---------|------|--------|
+| asn-api | API | Healthy |
+| asn-ingestor | Ingestor | Healthy |
+| asn-engine | Engine | Healthy |
+| db-metadata | PostgreSQL | Healthy |
+| db-timeseries | ClickHouse | Healthy |
+| broker-cache | Redis | Healthy |
+| dashboard | Grafana | Running |
+| proxy | Nginx | Running |
 
 ## First API Call
 
