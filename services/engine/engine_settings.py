@@ -1,6 +1,6 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -42,4 +42,20 @@ class EngineSettings(BaseSettings):
     circuit_breaker_threshold: int = Field(default=5, ge=1, le=50)
     circuit_breaker_cooldown: int = Field(default=300, ge=30, le=3600)
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+    # hide_input_in_errors: a validation error is printed at startup, and by
+    # default it quotes the rejected value, which here is a secret.
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "extra": "ignore",
+        "hide_input_in_errors": True,
+    }
+
+    @field_validator("postgres_password", "clickhouse_password")
+    @classmethod
+    def _reject_placeholder(cls, value):
+        if value and value.upper().startswith("CHANGE_ME"):
+            raise ValueError(
+                "still the placeholder from .env.example (run `make secrets`)"
+            )
+        return value

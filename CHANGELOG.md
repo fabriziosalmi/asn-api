@@ -2,6 +2,28 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
+## [Unreleased] - Audit remediation, second pass (Dec 2026)
+### Breaking
+- **Whitelist changes need `API_ADMIN_KEY`.** The read key can no longer call
+  `POST /v1/whitelist`. Set a second key of at least 32 characters; until then
+  the route answers 403.
+- **The WebSocket no longer reads `?api_key=`.** Send the `X-API-Key` header, or
+  from a browser offer the subprotocols `["x-api-key", KEY]`.
+- **`CHANGE_ME` placeholders are refused at startup** by the API and the engine.
+  On an existing database, change the password inside the database as well
+  (`ALTER USER`), because the volume keeps the one it was created with.
+
+### Security
+- A key still sent in the URL is redacted from the uvicorn logs.
+- `scripts/generate-secrets.sh` writes `.env` readable by its owner only.
+- Bulk checks reject out-of-range ASNs and history rejects `days`/`limit` below 1
+  with 422 instead of failing in the database.
+- Spamhaus entries broader than /8 (IPv4) are rejected.
+
+### Fixed
+- The engine and the Alembic migrations name the `psycopg2` driver, so a fresh
+  build starts with SQLAlchemy 2.1.
+
 ## [Unreleased] - Audit remediation, first pass (Sep 2026)
 ### Fixed
 - **Internal control plane no longer reachable from the edge**: nginx blocked

@@ -12,9 +12,8 @@
 git clone https://github.com/fabriziosalmi/asn-api.git
 cd asn-api
 
-# Configure environment (required)
-cp .env.example .env
-# Edit .env - set POSTGRES_PASSWORD, API_SECRET_KEY, etc.
+# Configure environment (required): writes .env with generated passwords and keys
+./scripts/generate-secrets.sh
 
 docker-compose up --build
 ```

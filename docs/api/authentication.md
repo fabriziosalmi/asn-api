@@ -35,6 +35,10 @@ export API_SECRET_KEY="your-generated-key"
 docker-compose restart asn-api
 ```
 
+## Admin Key
+
+`POST /v1/whitelist` takes an ASN out of the firewall feed, so it requires a second key, `API_ADMIN_KEY` (at least 32 characters, different from `API_SECRET_KEY`), sent in the same `X-API-Key` header. When it is not configured, the route answers `403`.
+
 ## Error Responses
 
 Authentication failures return a structured error envelope:
@@ -76,4 +80,4 @@ Configure the limit via the `API_RATE_LIMIT` environment variable (default: 100 
 
 ## Multiple API Keys
 
-For multi-tenant deployments, implement a key management layer using a reverse proxy or API gateway. The platform supports a single master key by default.
+For multi-tenant deployments, implement a key management layer using a reverse proxy or API gateway. The platform supports one read key and one admin key.

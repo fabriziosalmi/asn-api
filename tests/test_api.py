@@ -1,6 +1,8 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 # Tests use realistic production-grade ASN data (Google/Cloudflare/RIPE NCC/M247)
 import orjson
+import logging
+import os
 import pytest
 from unittest.mock import patch, MagicMock, AsyncMock
 
@@ -487,13 +489,13 @@ def test_domain_risk_private_ip_rejected(mock_resolve, client, api_key, mock_dep
 # Whitelist
 # ---------------------------------------------------------------------------
 
-def test_add_to_whitelist(client, api_key, mock_dependencies):
+def test_add_to_whitelist(client, admin_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
     response = client.post(
         "/v1/whitelist",
         json={"asn": 9009, "reason": "Manually reviewed — false positive"},
-        headers={"X-API-Key": api_key},
+        headers={"X-API-Key": admin_key},
     )
     assert response.status_code == 200
     assert response.json()["status"] == "success"
@@ -503,73 +505,80 @@ def test_add_to_whitelist(client, api_key, mock_dependencies):
 # WebSocket
 # ---------------------------------------------------------------------------
 
-def test_websocket_auth_fail(client):
-    """Connecting without an api_key query param must be rejected."""
-    import pytest
+def _refused(client, url, **kwargs):
     from starlette.websockets import WebSocketDisconnect
-    with pytest.raises((WebSocketDisconnect, Exception)):
-        with client.websocket_connect("/v1/stream") as ws:
-            ws.receive_text()
+
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect(url, **kwargs):
+            pass
+    assert refused.value.code == 1008
+
+
+def test_websocket_auth_fail(client):
+    _refused(client, "/v1/stream")
 
 
 def test_websocket_wrong_key_rejected(client):
-    """Connecting with a wrong api_key must be rejected before any data is sent."""
-    import pytest
-    from starlette.websockets import WebSocketDisconnect
-    with pytest.raises((WebSocketDisconnect, Exception)):
-        with client.websocket_connect("/v1/stream?api_key=WRONG_KEY") as ws:
-            ws.receive_text()
+    _refused(client, "/v1/stream", headers={"X-API-Key": "WRONG_KEY"})
+
+
+def test_websocket_key_in_url_is_not_accepted(client, api_key):
+    """A key in the URL lands in access logs, so it must not authenticate."""
+    _refused(client, f"/v1/stream?api_key={api_key}")
+
+
+def _pubsub(mock_redis, messages):
+    async def _listen():
+        for data in messages:
+            yield {"type": "message", "data": data}
+
+    pubsub = MagicMock()
+    pubsub.subscribe = AsyncMock()
+    pubsub.unsubscribe = AsyncMock()
+    pubsub.aclose = AsyncMock()
+    pubsub.listen = MagicMock(return_value=_listen())
+    # redis.asyncio's pubsub() is a plain call, not a coroutine.
+    mock_redis.pubsub = MagicMock(return_value=pubsub)
+    return pubsub
 
 
 def test_websocket_stream_receives_message(client, api_key, mock_dependencies):
-    mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
+    mock_redis = mock_dependencies[0]
+    payload = '{"asn": 15169, "score": 98, "risk_level": "LOW"}'
+    _pubsub(mock_redis, [payload])
 
-    event_payload = '{"asn": 15169, "score": 98, "risk_level": "LOW"}'
-    message_sent = {"type": "message", "data": event_payload}
-    sentinel = {"type": "message", "data": None}
-
-    async def _fake_listen():
-        yield message_sent
-        yield sentinel
-
-    mock_pubsub = AsyncMock()
-    mock_pubsub.subscribe = AsyncMock()
-    mock_pubsub.unsubscribe = AsyncMock()
-    mock_pubsub.listen.return_value = _fake_listen()
-    mock_redis.pubsub.return_value = mock_pubsub
-
-    with patch("api.main.redis_client", mock_redis):
-        try:
-            with client.websocket_connect(f"/v1/stream?api_key={api_key}") as ws:
-                msg = ws.receive_text()
-                assert msg == event_payload
-        except Exception:
-            pass
+    with client.websocket_connect("/v1/stream", headers={"X-API-Key": api_key}) as ws:
+        assert ws.receive_text() == payload
 
 
-def test_websocket_queue_overflow_disconnects_client(client, api_key, mock_dependencies):
-    """If pubsub floods faster than the client reads, the engine emits close(1008)."""
-    mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
+def test_websocket_browser_authenticates_with_subprotocol(
+    client, api_key, mock_dependencies
+):
+    _pubsub(mock_dependencies[0], ["hello"])
 
-    OVERFLOW = 101  # one more than QUEUE_MAX=100
+    with client.websocket_connect(
+        "/v1/stream", subprotocols=["x-api-key", api_key]
+    ) as ws:
+        assert ws.accepted_subprotocol == "x-api-key"
+        assert ws.receive_text() == "hello"
 
-    async def _flood():
-        for i in range(OVERFLOW):
-            yield {"type": "message", "data": f"{i}"}
 
-    mock_pubsub = AsyncMock()
-    mock_pubsub.subscribe = AsyncMock()
-    mock_pubsub.unsubscribe = AsyncMock()
-    mock_pubsub.listen.return_value = _flood()
-    mock_redis.pubsub.return_value = mock_pubsub
+def test_websocket_queue_overflow_disconnects_client(
+    client, api_key, mock_dependencies
+):
+    """A producer faster than the client gets the connection closed with 1008."""
+    from starlette.websockets import WebSocketDisconnect
 
-    with patch("api.main.redis_client", mock_redis):
-        try:
-            with client.websocket_connect(f"/v1/stream?api_key={api_key}") as ws:
-                while True:
-                    ws.receive_text()
-        except Exception:
-            pass  # WebSocketDisconnect expected
+    _pubsub(mock_dependencies[0], [str(i) for i in range(101)])  # QUEUE_MAX + 1
+
+    received = 0
+    with client.websocket_connect("/v1/stream", headers={"X-API-Key": api_key}) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while True:
+                ws.receive_text()
+                received += 1
+    assert closed.value.code == 1008
+    assert received < 101
 
 
 # ---------------------------------------------------------------------------
@@ -896,14 +905,14 @@ def test_compat_asn_score_route(client, api_key, mock_dependencies):
     assert response.status_code in [200, 404]
 
 
-def test_compat_whitelist_route(client, api_key, mock_dependencies):
+def test_compat_whitelist_route(client, admin_key, mock_dependencies):
     """/whitelist legacy route should work identically to /v1/whitelist."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
     response = client.post(
         "/whitelist",
         json={"asn": 3333, "reason": "Legacy compat test"},
-        headers={"X-API-Key": api_key},
+        headers={"X-API-Key": admin_key},
     )
     assert response.status_code == 200
     assert response.json()["status"] == "success"
@@ -1142,7 +1151,7 @@ def test_get_asn_score_with_total_count_cached(client, api_key, mock_dependencie
 # Whitelist DB exception → 500  (lines 864-869)
 # ---------------------------------------------------------------------------
 
-def test_add_to_whitelist_db_error(client, api_key, mock_dependencies):
+def test_add_to_whitelist_db_error(client, admin_key, mock_dependencies):
     """When the DB write fails the endpoint returns 500."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
@@ -1154,7 +1163,7 @@ def test_add_to_whitelist_db_error(client, api_key, mock_dependencies):
     response = client.post(
         "/v1/whitelist",
         json={"asn": 9009, "reason": "test db error"},
-        headers={"X-API-Key": api_key},
+        headers={"X-API-Key": admin_key},
     )
     assert response.status_code == 500
 
@@ -1285,3 +1294,118 @@ def test_health_check_degraded(client, mock_dependencies):
         response = client.get("/health")
         # Degraded or passing — either is valid depending on other deps
         assert response.status_code in [200, 503]
+
+
+# ---------------------------------------------------------------------------
+# Admin key, placeholders, input bounds, log redaction
+# ---------------------------------------------------------------------------
+
+
+def _whitelist(client, key):
+    return client.post(
+        "/v1/whitelist",
+        headers={"X-API-Key": key},
+        json={"asn": 64500, "reason": "x"},
+    )
+
+
+def test_read_key_cannot_change_the_whitelist(client, api_key, mock_dependencies):
+    response = _whitelist(client, api_key)
+    assert response.status_code == 403
+    mock_dependencies[3].execute.assert_not_called()
+
+
+def test_whitelist_is_closed_without_an_admin_key(client, admin_key, mock_dependencies):
+    from api.main import settings
+
+    with patch.object(settings, "api_admin_key", None):
+        response = _whitelist(client, admin_key)
+    assert response.status_code == 403
+    assert "API_ADMIN_KEY" in response.json()["error"]
+
+
+def _example_value(name):
+    path = os.path.join(os.path.dirname(__file__), "..", ".env.example")
+    with open(path) as handle:
+        return dict(
+            line.rstrip("\\n").split("=", 1)
+            for line in handle
+            if "=" in line and not line.startswith("#")
+        )[name]
+
+
+@pytest.mark.parametrize(
+    "field, variable",
+    [
+        ("api_secret_key", "API_SECRET_KEY"),
+        ("postgres_password", "POSTGRES_PASSWORD"),
+        ("clickhouse_password", "CLICKHOUSE_PASSWORD"),
+    ],
+)
+def test_api_refuses_the_published_placeholders(field, variable):
+    from api_settings import Settings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="placeholder"):
+        Settings(**{field: _example_value(variable)})
+
+
+@pytest.mark.parametrize("field", ["postgres_password", "clickhouse_password"])
+def test_engine_refuses_the_published_placeholders(field):
+    from engine_settings import EngineSettings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="placeholder"):
+        EngineSettings(**{field: _example_value(field.upper())})
+
+
+def test_admin_key_must_differ_from_the_read_key():
+    from api_settings import Settings
+    from pydantic import ValidationError
+
+    key = "one-key-used-for-both-roles-0123456789"
+    with pytest.raises(ValidationError, match="must differ"):
+        Settings(api_secret_key=key, api_admin_key=key)
+
+
+def test_startup_errors_do_not_quote_the_rejected_secret():
+    from api_settings import Settings
+    from pydantic import ValidationError
+
+    # Short enough that pydantic would print it whole.
+    with pytest.raises(ValidationError) as failed:
+        Settings(api_secret_key="too-short-s3cret")
+    assert "too-short-s3cret" not in str(failed.value)
+
+
+def test_bulk_check_rejects_out_of_range_asn(client, api_key):
+    response = client.post(
+        "/v1/tools/bulk-risk-check",
+        headers={"X-API-Key": api_key},
+        json={"asns": [99999999999999999999]},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("query", ["days=0", "days=-1", "limit=0", "limit=-1"])
+@pytest.mark.parametrize("path", ["/v1/asn/15169/history", "/asn/15169/history"])
+def test_history_rejects_non_positive_window(client, api_key, path, query):
+    response = client.get(f"{path}?{query}", headers={"X-API-Key": api_key})
+    assert response.status_code == 422
+
+
+def test_query_string_key_is_redacted_from_server_logs():
+    record = logging.LogRecord(
+        "uvicorn.error",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "WebSocket %s" 403',
+        ("127.0.0.1:1", "/v1/stream?api_key=SECRET123&x=1"),
+        None,
+    )
+    for log_filter in logging.getLogger("uvicorn.error").filters:
+        log_filter.filter(record)
+    assert "SECRET123" not in record.getMessage()
+    assert "api_key=***&x=1" in record.getMessage()
+

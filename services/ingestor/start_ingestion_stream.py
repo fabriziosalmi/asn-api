@@ -40,6 +40,19 @@ CH_CONNECT_TIMEOUT = 5
 CH_SEND_RECEIVE_TIMEOUT = 120
 
 
+# The broadest block a feed may name, by IP version. A truncated or tampered
+# list containing 0.0.0.0/0 would otherwise flag every origin on the internet.
+MIN_FEED_PREFIXLEN = {4: 8, 6: 16}
+
+
+def is_plausible_feed_network(value: str) -> bool:
+    try:
+        network = ipaddress.ip_network(value)
+    except ValueError:
+        return False
+    return network.prefixlen >= MIN_FEED_PREFIXLEN[network.version]
+
+
 class DataIngestor:
     def __init__(self) -> None:
         self.ch_client = Client(
@@ -188,6 +201,12 @@ class DataIngestor:
                                 parts = line.split(";")
                                 if parts:
                                     p = parts[0].strip()
+                                    if not is_plausible_feed_network(p):
+                                        logger.warning(
+                                            "threat_entry_rejected source=spamhaus value=%s",
+                                            p[:64],
+                                        )
+                                        continue
                                     threat_prefixes.add(p)
                                     stats["spamhaus"] += 1
                 except Exception as e:
