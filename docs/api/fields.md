@@ -86,7 +86,7 @@ Detailed explanation of all response fields and their meanings.
 - **Description**: Association with malicious infrastructure
 - **Penalties Applied For**:
   - Spamhaus listing (`THREAT_SPAMHAUS`): -30
-  - Malware distribution (`THREAT_MALWARE`): -10 per endpoint, capped at -30
+  - Hosts on the CINS Army list (`THREAT_MALWARE`): -10 per announced prefix, capped at -30
   - High spam emission rate (`THREAT_SPAM`): -15 (threshold: rate > 0.1)
   - Persistent threat recidivism: -10 (threshold: > 5 threat events in 30 days)
   - High WHOIS entropy (obfuscated name): -10 (threshold: entropy > 4.5)
@@ -272,7 +272,7 @@ Every entry in `details[]` carries a `code` that is stable across API versions a
 | `THREAT_SPAM` | Threat | -15 | Spam emission rate > 0.1 |
 | `THREAT_BOTNET` | Threat | -20/host (max -40) | Botnet C2 servers hosted (not emitted yet: no source) |
 | `THREAT_PHISHING` | Threat | -5/domain (max -20) | Phishing domains detected (not emitted yet: no source) |
-| `THREAT_MALWARE` | Threat | -10/sample (max -30) | Malware distribution endpoints detected |
+| `THREAT_MALWARE` | Threat | -10/prefix (max -30) | Announced prefixes contain hosts on the CINS Army bad-reputation list (the code keeps its historical name) |
 
 ## Null vs Zero Values
 

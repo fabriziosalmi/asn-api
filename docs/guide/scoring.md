@@ -39,7 +39,7 @@ Measures association with malicious activity.
 | Signal | Penalty | Description |
 |--------|---------|-------------|
 | Spamhaus Listed | -30 | Present on DROP/EDROP lists |
-| Malware Distribution | -10/prefix (max -30) | Announced prefixes containing hosts on the CINS Army list |
+| CINS Listed Hosts | -10/prefix (max -30) | Announced prefixes containing hosts on the CINS Army list |
 | High Spam Rate | -15 | Excessive spam emission |
 | WHOIS Entropy | -10 | Algorithmically generated Org Name |
 | Persistent Threats | -10 | Repeated threat activity (>5 events in 30d) |
