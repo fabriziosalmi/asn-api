@@ -23,6 +23,9 @@ All notable changes to the ASN Risk Intelligence Platform.
 ### Fixed
 - The engine and the Alembic migrations name the `psycopg2` driver, so a fresh
   build starts with SQLAlchemy 2.1.
+- Whitelisting an ASN that was never scored no longer returns 500, and a
+  whitelisted ASN gets score 100 at once instead of at its next rescoring.
+- `/v1/stream` delivers score updates: the engine now publishes them.
 
 ## [Unreleased] - Audit remediation, first pass (Sep 2026)
 ### Fixed

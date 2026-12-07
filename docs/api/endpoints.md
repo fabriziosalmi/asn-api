@@ -203,7 +203,7 @@ curl -X POST \
 
 ## POST /v1/whitelist
 
-Add an ASN to the ignore list (score set to 100). Automatically invalidates the cache for this ASN.
+Add an ASN to the ignore list. The ASN does not need to have been scored before. Its score is set to 100 immediately, so it leaves `/feeds/edl` at once, and its cached response is invalidated.
 
 This route changes what the firewall feed blocks, so it requires the admin key (`API_ADMIN_KEY`), not the read key. If `API_ADMIN_KEY` is not configured, the route answers `403`.
 

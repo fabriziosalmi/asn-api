@@ -1,5 +1,6 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
+import json
 import time
 import math
 import ipaddress
@@ -7,7 +8,7 @@ import urllib.parse
 import logging
 import threading
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor
 
@@ -48,6 +49,8 @@ CH_SEND_RECEIVE_TIMEOUT = 120  # driver default is 300s
 
 ASN_MIN = 1
 ASN_MAX = 4294967295
+# The API's /v1/stream WebSocket subscribes to this channel.
+SCORE_UPDATES_CHANNEL = "events:asn_updates"
 
 
 class RiskScorer:
@@ -87,9 +90,11 @@ class RiskScorer:
 
         if self._check_whitelist(asn):
             logger.info("scoring_skip", extra={**extra, "reason": "whitelisted"})
-            self._save_score(
+            previous = self._save_score(
                 asn, 100, {"hygiene": 0, "threat": 0, "stability": 0}, "LOW"
             )
+            self._invalidate_cache(asn)
+            self._publish_update(asn, 100, previous, "LOW")
             return 100
 
         signals = dict(self._get_or_create_signals(asn))
@@ -103,12 +108,38 @@ class RiskScorer:
         final_score, breakdown, details, risk_level = self._apply_scoring_rules(
             signals, temporal_metrics
         )
-        self._save_score(asn, final_score, breakdown, risk_level, temporal_metrics)
+        previous = self._save_score(
+            asn, final_score, breakdown, risk_level, temporal_metrics
+        )
 
-        # Invalidate API cache for this ASN
+        # Invalidate before announcing, so a subscriber that reads the API back
+        # does not get the old score from the cache.
         self._invalidate_cache(asn)
+        self._publish_update(asn, final_score, previous, risk_level)
 
         return final_score
+
+    def _publish_update(
+        self, asn: int, score: int, previous: Optional[int], risk_level: str
+    ) -> None:
+        """Feed the API's /v1/stream WebSocket. Best effort: the score is saved."""
+        try:
+            self.redis_client.publish(
+                SCORE_UPDATES_CHANNEL,
+                json.dumps(
+                    {
+                        "asn": asn,
+                        "score": score,
+                        "previous_score": previous,
+                        "risk_level": risk_level,
+                        "timestamp": datetime.now(timezone.utc).strftime(
+                            "%Y-%m-%dT%H:%M:%SZ"
+                        ),
+                    }
+                ),
+            )
+        except Exception as e:
+            logger.warning("publish_failed", extra={"asn": asn, "error": str(e)})
 
     def _invalidate_cache(self, asn: int) -> None:
         """Bust the API response cache after score update."""
@@ -724,7 +755,8 @@ class RiskScorer:
         breakdown: dict,
         risk_level: str,
         metrics: Optional[dict] = None,
-    ) -> None:
+    ) -> Optional[int]:
+        """Persist the score and return the one it replaces."""
         timestamp = datetime.now()
         downstream_score = 100
         is_zombie = False
@@ -743,6 +775,10 @@ class RiskScorer:
         stability_score = max(0, min(100, 100 + breakdown["stability"]))
 
         with self.pg_engine.connect() as conn:
+            previous = conn.execute(
+                text("SELECT total_score FROM asn_registry WHERE asn = :asn"),
+                {"asn": asn},
+            ).scalar()
             conn.execute(
                 text("""
                 UPDATE asn_registry
@@ -789,6 +825,7 @@ class RiskScorer:
             "scoring_complete",
             extra={"asn": asn, "score": score, "risk_level": risk_level},
         )
+        return previous
 
     def _enrich_asn_metadata(self, asn: int, conn) -> None:
         def run_enrichment():

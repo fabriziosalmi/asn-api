@@ -1409,3 +1409,28 @@ def test_query_string_key_is_redacted_from_server_logs():
     assert "SECRET123" not in record.getMessage()
     assert "api_key=***&x=1" in record.getMessage()
 
+
+
+def test_whitelisting_an_unseen_asn_creates_its_registry_row_first(
+    client, admin_key, mock_dependencies
+):
+    """asn_whitelist has a foreign key to asn_registry."""
+    response = _whitelist(client, admin_key)
+
+    assert response.status_code == 200
+    statements = [str(c.args[0]) for c in mock_dependencies[3].execute.call_args_list]
+    assert "INSERT INTO asn_registry" in statements[0]
+    assert "total_score = 100" in statements[0]
+    assert "INSERT INTO asn_whitelist" in statements[1]
+
+
+def test_whitelisting_evicts_both_caches_and_survives_redis_failure(
+    client, admin_key, mock_dependencies
+):
+    from api.main import l1_cache
+
+    l1_cache["score:v3:64500"] = {"stale": True}
+    mock_dependencies[0].delete.side_effect = ConnectionError("down")
+
+    assert _whitelist(client, admin_key).status_code == 200
+    assert "score:v3:64500" not in l1_cache
