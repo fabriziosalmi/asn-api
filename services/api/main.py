@@ -992,6 +992,24 @@ async def add_to_whitelist(
     trace_id = getattr(request.state, "trace_id", "")
     try:
         async with pg_engine.begin() as conn:
+            # The whitelist row references asn_registry, so an ASN never scored
+            # needs its row first. The score written here is the one the engine
+            # gives a whitelisted ASN, so it leaves the firewall feed now rather
+            # than at its next rescoring.
+            await conn.execute(
+                text("""
+                INSERT INTO asn_registry (
+                    asn, total_score, hygiene_score, threat_score,
+                    stability_score, downstream_score, risk_level, last_scored_at
+                )
+                VALUES (:asn, 100, 100, 100, 100, 100, 'LOW', NOW())
+                ON CONFLICT (asn) DO UPDATE SET
+                    total_score = 100, hygiene_score = 100, threat_score = 100,
+                    stability_score = 100, downstream_score = 100,
+                    risk_level = 'LOW', last_scored_at = NOW()
+            """),
+                {"asn": req.asn},
+            )
             await conn.execute(
                 text("""
                 INSERT INTO asn_whitelist (asn, reason)
@@ -1002,8 +1020,16 @@ async def add_to_whitelist(
             )
             # pg_engine.begin() auto-commits on context exit — explicit commit removed
 
-        # Invalidate cache for this ASN
-        await redis_client.delete(f"score:v3:{req.asn}")
+        # The change is committed: a cache failure must not report it as failed.
+        cache_key = f"score:v3:{req.asn}"
+        l1_cache.pop(cache_key, None)
+        try:
+            await redis_client.delete(cache_key)
+        except Exception as e:
+            logger.warning(
+                "cache_invalidation_failed",
+                extra={"asn": req.asn, "error": str(e), "trace_id": trace_id},
+            )
 
         logger.info(
             "whitelist_add",

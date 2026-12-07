@@ -367,3 +367,52 @@ def test_engine_database_url_names_the_installed_driver():
 
     url = make_url(engine.call_args.args[0])
     assert url.drivername == "postgresql+psycopg2"
+
+
+def _scoring_scorer(whitelisted: bool):
+    """A scorer whose stores are mocks, ready to run calculate_score."""
+    from unittest.mock import MagicMock
+
+    scorer = MockScorer()
+    scorer.redis_client = MagicMock()
+    scorer._check_whitelist = MagicMock(return_value=whitelisted)
+    scorer._save_score = MagicMock(return_value=80)
+    scorer._get_or_create_signals = MagicMock(return_value={})
+    scorer._derive_signals_from_events = MagicMock(return_value={})
+    scorer._derive_bgp_signals = MagicMock(return_value={})
+    scorer._derive_rpki = MagicMock(return_value={})
+    scorer._calculate_temporal_metrics = MagicMock(return_value={})
+    scorer._apply_scoring_rules = MagicMock(
+        return_value=(55, {"hygiene": 0, "threat": 0, "stability": 0}, [], "HIGH")
+    )
+    return scorer
+
+
+@pytest.mark.parametrize(
+    "whitelisted, score, level", [(False, 55, "HIGH"), (True, 100, "LOW")]
+)
+def test_saved_score_is_published_to_the_stream(whitelisted, score, level):
+    import json
+
+    scorer = _scoring_scorer(whitelisted)
+    scorer.calculate_score(64500)
+
+    channel, payload = scorer.redis_client.publish.call_args.args
+    message = json.loads(payload)
+    assert channel == "events:asn_updates"
+    assert message.pop("timestamp").endswith("Z")
+    assert message == {
+        "asn": 64500,
+        "score": score,
+        "previous_score": 80,
+        "risk_level": level,
+    }
+    # The cache is dropped before subscribers are told.
+    calls = [name for name, _, _ in scorer.redis_client.method_calls]
+    assert calls.index("delete") < calls.index("publish")
+
+
+def test_publish_failure_does_not_fail_the_scoring():
+    scorer = _scoring_scorer(False)
+    scorer.redis_client.publish.side_effect = ConnectionError("down")
+    assert scorer.calculate_score(64500) == 55
