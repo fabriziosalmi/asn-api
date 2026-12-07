@@ -443,3 +443,71 @@ def test_empty_clickhouse_result_is_still_the_default():
     scorer.ch_client = type(scorer.redis_client)()
     scorer.ch_client.execute.return_value = [(None,)]
     assert scorer._ch_scalar("SELECT sum(x) FROM t", {}) == 0
+
+
+def _enriching_scorer(row, gate=True):
+    """A scorer ready to run _enrich_asn_metadata with the executor inline."""
+    import threading
+    from unittest.mock import MagicMock
+
+    scorer = MockScorer()
+    scorer.redis_client = MagicMock()
+    scorer.redis_client.set.return_value = gate
+    scorer.pg_engine = MagicMock()
+    scorer.executor = MagicMock()
+    scorer._cb_lock = threading.Lock()
+    scorer._cb_state = {"failures": 0, "last_failure": 0, "open": False}
+    conn = MagicMock()
+    conn.execute.return_value.first.return_value = row
+    return scorer, conn
+
+
+@pytest.mark.parametrize(
+    "row, gate, asks",
+    [
+        (None, True, True),  # never seen
+        (("Example", None), True, True),  # PeeringDB never answered
+        (("Example", None), None, False),  # asked within the retry window
+        (("Example", False), True, False),  # answered: no profile
+        (("Example", True), True, False),  # answered: has a profile
+    ],
+)
+def test_enrichment_asks_again_only_while_unverified(row, gate, asks):
+    scorer, conn = _enriching_scorer(row, gate)
+    scorer._enrich_asn_metadata(64500, conn)
+    assert scorer.executor.submit.called is asks
+
+
+def test_peeringdb_error_leaves_the_profile_unverified():
+    from unittest.mock import MagicMock
+
+    scorer, conn = _enriching_scorer(None)
+    scorer._enrich_asn_metadata(64500, conn)
+    run = scorer.executor.submit.call_args.args[0]
+
+    holder = MagicMock(status_code=200)
+    holder.json.return_value = {"data": {"holder": "Example"}}
+    limited = MagicMock(status_code=429)
+    with patch("scorer.http_requests.get", side_effect=[holder, limited]):
+        run()
+
+    writes = scorer.pg_engine.connect.return_value.__enter__.return_value
+    statements = [str(c.args[0]) for c in writes.execute.call_args_list]
+    assert not any("has_peeringdb_profile" in s for s in statements)
+    assert scorer._cb_state["failures"] == 0
+
+
+def test_a_new_asn_gets_no_bonus_before_peeringdb_answers():
+    from unittest.mock import MagicMock
+
+    scorer = MockScorer()
+    scorer.pg_engine = MagicMock()
+    conn = scorer.pg_engine.connect.return_value.__enter__.return_value
+    conn.execute.return_value.mappings.return_value.fetchone.return_value = None
+    scorer._enrich_asn_metadata = MagicMock()
+
+    signals = scorer._get_or_create_signals(64500)
+
+    assert signals["has_peeringdb_profile"] is None
+    inserts = " ".join(str(c.args[0]) for c in conn.execute.call_args_list)
+    assert "NULL, 1, FALSE" in inserts

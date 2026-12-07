@@ -39,9 +39,7 @@ Measures association with malicious activity.
 | Signal | Penalty | Description |
 |--------|---------|-------------|
 | Spamhaus Listed | -30 | Present on DROP/EDROP lists |
-| Botnet C2 | -20/host (max -40) | Hosting command and control servers |
-| Malware Distribution | -10/host (max -30) | Hosting malware distribution points |
-| Phishing Hosting | -5/host (max -20) | Hosting phishing domains |
+| Malware Distribution | -10/prefix (max -30) | Announced prefixes containing hosts on the CINS Army list |
 | High Spam Rate | -15 | Excessive spam emission |
 | WHOIS Entropy | -10 | Algorithmically generated Org Name |
 | Persistent Threats | -10 | Repeated threat activity (>5 events in 30d) |
@@ -54,14 +52,15 @@ Assesses operational reliability based on historical behavior.
 |--------|---------------|-------------|
 | High Churn | -25 | >2 upstream changes in 90 days |
 | Predictive Instability | -15 | Statistical analysis flags instability |
-| Route Flapping | -5 | >100 withdrawals in 7 days |
 | Bad Neighborhood | -15 | Avg upstream score < 50 |
 | Suspicious Upstreams | -5 | Avg upstream score 50–69 |
 | Toxic Downstreams | -20 | Avg downstream score < 70 |
 | DDoS Sponge | -15 | >5 blackhole events in 7 days |
 | Traffic Chaos | -10 | >10 excessive prepending events in 7 days |
 | PeeringDB Profile | +5 | Verified peering presence |
-| Tier-1 Upstreams | +5 | Multiple Tier-1 transit providers |
+
+Botnet C2, phishing, route withdrawal and Tier-1 upstream rules are not listed:
+no data source feeds them yet, so they never change a score.
 
 ## Score History
 

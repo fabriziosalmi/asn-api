@@ -13,8 +13,8 @@ The ASN Risk Intelligence Platform assesses the security and stability risk of A
 
 **Key Capabilities:**
 - **Real-time BGP Analysis** - Ingest live BGP updates from RIPE RIS streams
-- **Multi-source Threat Intelligence** - Correlate Spamhaus, CINS, and URLhaus feeds
-- **Scoring Engine** - 16 signal fields across four categories, evaluated by 22 scoring rules
+- **Multi-source Threat Intelligence** - Correlate the Spamhaus DROP and CINS Army feeds
+- **Scoring Engine** - 16 signal fields across four categories, evaluated by 18 scoring rules (not every field is populated yet)
 - **Historical Tracking** - Score history with trend analysis and pagination (query window up to 365 days)
 - **Topology Analysis** - Upstream/downstream risk assessment and peer pressure analysis
 - **Operational Tooling** - Async API with two-tier caching, per-IP rate limiting, structured logging, and monitoring
@@ -166,7 +166,7 @@ All errors use a structured envelope:
 
 ## Scoring Methodology
 
-Every ASN starts at 100. The engine applies 22 additive rules (20 penalties, 2 bonuses) and clamps the result to 0-100 — there is no weighted average across categories. Each rule is attributed to a `hygiene`, `threat`, or `stability` sub-score (`breakdown`), and each sub-score is `100 + its net penalty`, clamped to 0-100.
+Every ASN starts at 100. The engine applies 18 additive rules (17 penalties, 1 bonus) and clamps the result to 0-100 — there is no weighted average across categories. Each rule is attributed to a `hygiene`, `threat`, or `stability` sub-score (`breakdown`), and each sub-score is `100 + its net penalty`, clamped to 0-100.
 
 ### Signal Breakdown
 
@@ -181,22 +181,23 @@ Every ASN starts at 100. The engine applies 22 additive rules (20 penalties, 2 b
 **Threat Intelligence**
 - Spamhaus DROP/EDROP listing (-30 points)
 - High spam emission rate (-15 points)
-- Botnet C2 hosting (-20 per C2, cap -40)
-- Phishing hosting (-5 each, cap -20)
-- Malware distribution (-10 each, cap -30)
+- Prefixes containing hosts on the CINS Army list (-10 each, cap -30)
 - Threat recidivism over 30 days (-10 points)
 - WHOIS entropy (generated names) (-10 points)
 
 **Network Stability** (includes topology/forensic penalties)
 - Upstream churn >2 providers/90d (-25 points)
 - Predictive instability (statistical analysis) (-15 points)
-- Route flapping >100 withdrawals/week (-5 points)
 - Bad neighborhood (low-scoring upstreams) (-5 to -15 points)
 - Toxic downstream clientele, avg <70 (-20 points)
 - DDoS sponge / blackhole community tagging (-15 points)
 - Traffic engineering chaos / excessive prepending (-10 points)
 - PeeringDB profile present (+5 bonus)
-- Multiple Tier-1 upstreams (+5 bonus)
+
+**Not fed yet.** Botnet C2 hosting, phishing hosting, route withdrawals and
+Tier-1 upstreams have no data source, so they never change a score. The API
+fields `botnet_c2_count`, `phishing_hosting_count`, `upstream_tier1_count` and
+`is_whois_private` hold fixed placeholders.
 
 ### Risk Levels
 
@@ -370,7 +371,7 @@ asn-api/
       migrations/           # Database migrations
       Dockerfile            # Multi-stage, non-root
     engine/
-      scorer.py             # Risk scoring algorithm (22 rules)
+      scorer.py             # Risk scoring algorithm
       tasks.py              # Celery tasks with correlation IDs
       engine_settings.py    # Pydantic Settings
       Dockerfile

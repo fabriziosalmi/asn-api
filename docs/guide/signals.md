@@ -75,24 +75,22 @@ Normalized spam emission rate based on external reports.
 Count of known botnet command and control servers hosted within the ASN.
 
 - **Type**: Integer
-- **Source**: Threat intelligence feeds
-- **Update Frequency**: Hourly
+- **Not populated**: no source yet, always 0
 
 ### phishing_hosting_count
 
 Count of active phishing domains hosted within the ASN.
 
 - **Type**: Integer
-- **Source**: PhishTank, URLhaus
-- **Update Frequency**: Hourly
+- **Not populated**: no source yet, always 0
 
 ### malware_distribution_count
 
-Count of malware distribution points within the ASN.
+Announced prefixes containing a host on the CINS Army list.
 
 - **Type**: Integer
-- **Source**: URLhaus, VirusTotal
-- **Update Frequency**: Hourly
+- **Source**: CINS Army
+- **Update Frequency**: Every 6 hours
 
 ## Metadata Signals
 
@@ -106,19 +104,17 @@ Boolean indicating presence of a PeeringDB entry. Absence reduces transparency.
 
 ### upstream_tier1_count
 
-Count of direct Tier-1 upstream providers. Higher values indicate better connectivity and resilience.
+Count of direct Tier-1 upstream providers.
 
 - **Type**: Integer
-- **Source**: AS relationship data
-- **Update Frequency**: Daily
+- **Not populated**: nothing computes it yet, the value is a fixed placeholder
 
 ### is_whois_private
 
 Boolean indicating WHOIS information is hidden or uses privacy services.
 
 - **Type**: Boolean
-- **Source**: WHOIS queries
-- **Update Frequency**: Weekly
+- **Not populated**: nothing computes it yet, always false
 
 ### is_zombie_asn
 

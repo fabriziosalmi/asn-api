@@ -1434,3 +1434,10 @@ def test_whitelisting_evicts_both_caches_and_survives_redis_failure(
 
     assert _whitelist(client, admin_key).status_code == 200
     assert "score:v3:64500" not in l1_cache
+
+
+def test_unverified_peeringdb_profile_is_not_reported_as_missing():
+    from api.main import generate_penalty_details
+
+    row = dict(ASN_9009_M247_HIGH_RISK, has_peeringdb_profile=None)
+    assert "META_NO_PDB" not in [d.code for d in generate_penalty_details(row)]

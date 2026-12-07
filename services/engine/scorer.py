@@ -177,7 +177,7 @@ class RiskScorer:
                         FALSE, FALSE, 0,
                         FALSE, FALSE, 0.0,
                         0, 0, 0,
-                        TRUE, 1, FALSE
+                        NULL, 1, FALSE
                     )
                 """),
                     {"asn": asn},
@@ -195,7 +195,7 @@ class RiskScorer:
                     "botnet_c2_count": 0,
                     "phishing_hosting_count": 0,
                     "malware_distribution_count": 0,
-                    "has_peeringdb_profile": True,
+                    "has_peeringdb_profile": None,  # not verified yet
                     "upstream_tier1_count": 1,
                     "is_whois_private": False,
                 }
@@ -210,6 +210,7 @@ class RiskScorer:
     # RPKI validation (external, cached)
     RPKI_CACHE_TTL = 21600  # 6h
     RPKI_MAX_PREFIXES = 8
+    ENRICHMENT_RETRY_SECONDS = 21600  # 6h between attempts for one ASN
 
     # Columns this class is allowed to materialize into asn_signals. Used both to
     # build the partial UPDATE and to keep it injection-safe (keys are code-owned).
@@ -865,7 +866,14 @@ class RiskScorer:
                 pdb_resp = http_requests.get(
                     pdb_url, timeout=settings.enrichment_timeout
                 )
-                if pdb_resp.status_code == 200:
+                if pdb_resp.status_code != 200:
+                    # Stays unverified and is asked again later. Not raised: the
+                    # circuit breaker is shared with the RPKI checks.
+                    logger.warning(
+                        "peeringdb_unavailable",
+                        extra={"asn": asn, "status": pdb_resp.status_code},
+                    )
+                else:
                     data = pdb_resp.json().get("data", [])
                     has_pdb = len(data) > 0
                     with self.pg_engine.connect() as local_conn:
@@ -892,17 +900,35 @@ class RiskScorer:
                             extra={"reason": "external_api_failures"},
                         )
 
-        # Skip external enrichment when we already know this ASN's holder name.
-        # Previously RIPE + PeeringDB were hit on EVERY re-score (up to 50 ASNs
-        # every 10s from the scanner) — a self-inflicted DoS on external APIs.
-        # A NULL/'Unknown' name means still-unenriched, so we let it through.
+        # Skip external enrichment once the holder name is known and PeeringDB
+        # has answered. Previously RIPE + PeeringDB were hit on EVERY re-score
+        # (up to 50 ASNs every 10s from the scanner), a self-inflicted DoS on
+        # external APIs. Anything still missing is asked again, but at most once
+        # per ENRICHMENT_RETRY_SECONDS.
         try:
-            existing_name = conn.execute(
-                text("SELECT name FROM asn_registry WHERE asn = :asn"), {"asn": asn}
-            ).scalar()
-            if existing_name and existing_name != "Unknown":
+            row = conn.execute(
+                text("""
+                    SELECT r.name, s.has_peeringdb_profile
+                    FROM asn_registry r LEFT JOIN asn_signals s ON s.asn = r.asn
+                    WHERE r.asn = :asn
+                """),
+                {"asn": asn},
+            ).first()
+            if row and row[0] and row[0] != "Unknown" and row[1] is not None:
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(
+                "enrichment_lookup_failed", extra={"asn": asn, "error": str(e)}
+            )
+        try:
+            if not self.redis_client.set(
+                f"enrich:v1:{asn}", "1", nx=True, ex=self.ENRICHMENT_RETRY_SECONDS
+            ):
+                return
+        except Exception as e:
+            logger.warning(
+                "enrichment_gate_failed", extra={"asn": asn, "error": str(e)}
+            )
+            return
 
         self.executor.submit(run_enrichment)

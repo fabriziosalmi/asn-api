@@ -725,7 +725,8 @@ def generate_penalty_details(result: dict) -> List[PenaltyDetail]:
             "Update RIR records with valid contact info.",
         )
 
-    if not result.get("has_peeringdb_profile"):
+    # None means PeeringDB has not answered yet, which says nothing about the ASN.
+    if result.get("has_peeringdb_profile") is False:
         add(
             "META_NO_PDB",
             "LOW",

@@ -33,6 +33,11 @@ All notable changes to the ASN Risk Intelligence Platform.
 - CINS and URLhaus addresses are matched when they fall inside an announced
   prefix (longest match), not only when they equal its network address. Expect
   more malware detections, and therefore lower scores for the origins involved.
+- A new ASN no longer gets the PeeringDB bonus before PeeringDB has answered,
+  and an unanswered lookup is retried (at most every 6 hours per ASN). Rows
+  already stored are not changed.
+- The documentation no longer lists the botnet C2, phishing, route withdrawal
+  and Tier-1 rules: nothing feeds them, so they never change a score.
 - The ingestor healthcheck authenticates to ClickHouse.
 - The documented ClickHouse backup works (a dedicated `backups` disk and volume),
   restore is documented, and the health check script uses the published port.

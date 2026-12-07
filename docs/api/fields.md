@@ -86,8 +86,6 @@ Detailed explanation of all response fields and their meanings.
 - **Description**: Association with malicious infrastructure
 - **Penalties Applied For**:
   - Spamhaus listing (`THREAT_SPAMHAUS`): -30
-  - Botnet C2 hosting (`THREAT_BOTNET`): -20 per host, capped at -40
-  - Phishing domains (`THREAT_PHISHING`): -5 per domain, capped at -20
   - Malware distribution (`THREAT_MALWARE`): -10 per endpoint, capped at -30
   - High spam emission rate (`THREAT_SPAM`): -15 (threshold: rate > 0.1)
   - Persistent threat recidivism: -10 (threshold: > 5 threat events in 30 days)
@@ -98,11 +96,9 @@ Detailed explanation of all response fields and their meanings.
 - **Description**: Operational reliability and BGP behavior (includes topology/forensic penalties)
 - **Bonuses Applied For**:
   - PeeringDB profile present: +5
-  - Direct Tier-1 upstream count > 1: +5
 - **Penalties Applied For**:
   - High upstream churn (> 2 providers in 90 days): -25
   - Predictive instability (high BGP event variance): -15
-  - Excessive route withdrawals (> 100 in 7 days): -5
   - Bad neighborhood (avg upstream score < 50): -15
   - Suspicious upstreams (avg upstream score 50-69): -5
   - Toxic downstream clientele (avg downstream score < 70): -20
@@ -169,46 +165,37 @@ Detailed explanation of all response fields and their meanings.
 #### botnet_c2_count
 - **Type**: Integer
 - **Description**: Count of known botnet command and control servers
-- **Data Source**: Threat intelligence feeds (Spamhaus, CINS Score)
-- **Note**: Historical data retained for 90 days
+- **Not populated**: no source feeds this field yet; it is always 0
 
 #### phishing_hosting_count
 - **Type**: Integer
 - **Description**: Count of active phishing domains or IPs
-- **Data Source**: PhishTank, OpenPhish, URLhaus
-- **Update Frequency**: Hourly
+- **Not populated**: no source feeds this field yet; it is always 0
 
 #### malware_distribution_count
 - **Type**: Integer
-- **Description**: Count of malware distribution endpoints
-- **Data Source**: URLhaus, VirusTotal
-- **Note**: Includes both active and recently remediated
+- **Description**: Announced prefixes containing a host on the CINS Army list
+- **Data Source**: CINS Army, matched against the routes seen by RIPE RIS
+- **Window**: detections of the last 30 days
 
 ### Metadata Signals
 
 #### has_peeringdb_profile
 - **Type**: Boolean
 - **Description**: Presence of PeeringDB entry for this ASN
-- **False When**: No public peering information available
+- **False When**: PeeringDB has no entry, or has not answered yet
 - **Impact**: Reduces transparency score
 - **Note**: Not having PeeringDB is not inherently malicious, but reduces trust
 
 #### upstream_tier1_count
 - **Type**: Integer
 - **Description**: Count of direct Tier-1 upstream providers
-- **Range**: Typically 0-10
-- **Interpretation**:
-  - `0`: Single-homed or stub network (higher risk)
-  - `1-2`: Typical for most networks
-  - `3+`: Well-connected, higher resilience
-- **Data Source**: AS relationship inference from BGP data
+- **Not populated**: nothing computes it yet; the value is a fixed placeholder
 
 #### is_whois_private
 - **Type**: Boolean
 - **Description**: WHOIS information is hidden or uses privacy services
-- **True When**: Contact information is redacted or uses privacy proxies
-- **Impact**: Minor transparency penalty
-- **Note**: Some legitimate organizations use privacy services
+- **Not populated**: nothing computes it yet; it is always false
 
 ### Forensics Signals (Deep Validation)
 
@@ -283,8 +270,8 @@ Every entry in `details[]` carries a `code` that is stable across API versions a
 | `META_PRIVATE` | — | 0 (advisory) | WHOIS contact data hidden/private |
 | `THREAT_SPAMHAUS` | Threat | -30 | Listed on Spamhaus DROP or EDROP |
 | `THREAT_SPAM` | Threat | -15 | Spam emission rate > 0.1 |
-| `THREAT_BOTNET` | Threat | -20/host (max -40) | One or more botnet C2 servers hosted |
-| `THREAT_PHISHING` | Threat | -5/domain (max -20) | Active phishing domains detected |
+| `THREAT_BOTNET` | Threat | -20/host (max -40) | Botnet C2 servers hosted (not emitted yet: no source) |
+| `THREAT_PHISHING` | Threat | -5/domain (max -20) | Phishing domains detected (not emitted yet: no source) |
 | `THREAT_MALWARE` | Threat | -10/sample (max -30) | Malware distribution endpoints detected |
 
 ## Null vs Zero Values
@@ -297,5 +284,5 @@ Understanding the difference between null and zero:
 
 Examples:
 - `"registry": null` - Registry not yet determined from WHOIS
-- `"botnet_c2_count": 0` - Checked, none found
+- `"botnet_c2_count": 0` - Not checked: no source feeds this field yet
 - `"details": []` - All signals clean
