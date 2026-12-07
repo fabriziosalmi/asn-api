@@ -46,6 +46,11 @@ All notable changes to the ASN Risk Intelligence Platform.
   an empty table and then sleeping 6 hours. A cycle with no routes or a store
   error is retried after 5 minutes, one with no feed answering after an hour.
 - A threat feed answering with an error status is logged.
+- Feed downloads and route matching no longer run on the ingestor's event loop,
+  and Spamhaus matching is one binary search per route. A correlation no longer
+  stalls the BGP stream.
+- The `THREAT_MALWARE` description now says what was observed (hosts on the CINS
+  Army list) instead of claiming malware distribution. The code is unchanged.
 - The ingestor healthcheck authenticates to ClickHouse.
 - The documented ClickHouse backup works (a dedicated `backups` disk and volume),
   restore is documented, and the health check script uses the published port.

@@ -713,8 +713,9 @@ def generate_penalty_details(result: dict) -> List[PenaltyDetail]:
         add(
             "THREAT_MALWARE",
             "CRITICAL",
-            f"Hosting {malware_count} malware distribution points",
-            "Isolate infected hosts and remediate.",
+            f"{malware_count} announced prefixes contain hosts on the CINS Army "
+            "bad-reputation list",
+            "Review the listed hosts and remediate any abusive ones.",
         )
 
     if result.get("is_whois_private"):

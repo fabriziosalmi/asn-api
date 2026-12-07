@@ -679,7 +679,7 @@ class RiskScorer:
             penalize(
                 "threat",
                 min(30, malware_count * 10),
-                f"Hosting {malware_count} malware distribution points",
+                f"{malware_count} prefixes with hosts on the CINS Army list",
             )
         if s.get("spam_emission_rate", 0) > 0.1:
             penalize("threat", 15, "High Spambot emission rate")

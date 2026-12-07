@@ -1,8 +1,11 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
 import asyncio
+import ipaddress
 import os
+import random
 import sys
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +18,7 @@ sys.path.append(
 from start_ingestion_stream import (  # noqa: E402
     DataIngestor,
     is_plausible_feed_network,
+    networks_overlapping,
     routes_containing_hosts,
 )
 
@@ -68,7 +72,18 @@ def test_ipv6_hosts_only_match_ipv6_routes():
     assert routes_containing_hosts({"2001:db8::1"}, routes) == {"2001:db8::/32"}
 
 
-def _run_threat_loop(routes, cins_status=200, spamhaus_status=200, sleeps=2):
+def _feed_response(url, timeout, cins_status=200, spamhaus_status=200):
+    spamhaus = "spamhaus" in url
+    response = MagicMock(status_code=spamhaus_status if spamhaus else cins_status)
+    response.text = "198.51.100.0/24 ; SBL1" if spamhaus else "203.0.113.77"
+    if response.status_code != 200:
+        response.raise_for_status.side_effect = requests.HTTPError("refused")
+    return response
+
+
+def _run_threat_loop(
+    routes, cins_status=200, spamhaus_status=200, sleeps=2, get=_feed_response
+):
     """Run the loop until its `sleeps`-th wait; return the waits and the mocks."""
     ingestor = DataIngestor.__new__(DataIngestor)
     ingestor.running = True
@@ -79,14 +94,7 @@ def _run_threat_loop(routes, cins_status=200, spamhaus_status=200, sleeps=2):
 
     ingestor._ch_execute_sync = MagicMock(side_effect=_execute)
 
-    def _get(url, timeout):
-        spamhaus = "spamhaus" in url
-        response = MagicMock(status_code=spamhaus_status if spamhaus else cins_status)
-        response.text = "198.51.100.0/24 ; SBL1" if spamhaus else "203.0.113.77"
-        if response.status_code != 200:
-            response.raise_for_status.side_effect = requests.HTTPError("refused")
-        return response
-
+    statuses = {"cins_status": cins_status, "spamhaus_status": spamhaus_status}
     waits = []
 
     async def _sleep(seconds):
@@ -94,13 +102,18 @@ def _run_threat_loop(routes, cins_status=200, spamhaus_status=200, sleeps=2):
         if len(waits) == sleeps:
             raise asyncio.CancelledError
 
+    def _download(url, timeout):
+        return get(url, timeout, **statuses)
+
     with (
         patch("start_ingestion_stream.asyncio.sleep", _sleep),
-        patch("start_ingestion_stream.requests.get", side_effect=_get) as get,
+        patch(
+            "start_ingestion_stream.requests.get", side_effect=_download
+        ) as mocked_get,
     ):
         with pytest.raises(asyncio.CancelledError):
             asyncio.run(ingestor.fetch_threat_intelligence())
-    return waits, ingestor, get
+    return waits, ingestor, mocked_get
 
 
 def test_correlation_waits_for_routes_before_downloading_feeds():
@@ -137,3 +150,75 @@ def test_refused_feeds_are_logged_and_retried_after_an_hour(caplog):
     assert waits == [300, 3600]
     assert "threat_fetch_failed source=spamhaus" in caplog.text
     assert "threat_fetch_failed source=cins" in caplog.text
+
+
+def test_network_overlap_agrees_with_comparing_every_pair():
+    rng = random.Random(20261208)
+
+    def _network(shortest, longest):
+        address = f"10.{rng.randrange(4)}.{rng.randrange(256)}.{rng.randrange(256)}"
+        length = rng.randint(shortest, longest)
+        return str(ipaddress.ip_network(f"{address}/{length}", strict=False))
+
+    for _ in range(50):
+        listed = {_network(14, 30) for _ in range(rng.randrange(1, 40))}
+        routes = [_network(12, 32) for _ in range(200)]
+        expected = {
+            route
+            for route in routes
+            if any(
+                ipaddress.ip_network(bad).overlaps(ipaddress.ip_network(route))
+                for bad in listed
+            )
+        }
+        assert networks_overlapping(routes, listed) == expected
+
+
+def test_network_overlap_keeps_ip_versions_apart():
+    assert networks_overlapping(["203.0.113.0/24", "junk"], ["2001:db8::/32"]) == set()
+    assert networks_overlapping(["2001:db8:1::/48"], ["2001:db8::/32"]) == {
+        "2001:db8:1::/48"
+    }
+    assert networks_overlapping(["203.0.113.0/24"], []) == set()
+
+
+def test_downloads_and_matching_run_off_the_event_loop():
+    import start_ingestion_stream as module
+
+    threads = {}
+
+    def _recording(name, function):
+        def _call(*args, **kwargs):
+            threads[name] = threading.get_ident()
+            return function(*args, **kwargs)
+
+        return _call
+
+    real_hosts = module.routes_containing_hosts
+    real_overlap = module.networks_overlapping
+    with (
+        patch.object(
+            module, "routes_containing_hosts", _recording("hosts", real_hosts)
+        ),
+        patch.object(
+            module, "networks_overlapping", _recording("overlap", real_overlap)
+        ),
+    ):
+        _run_threat_loop(
+            lambda: [("203.0.113.0/24", 64500)],
+            get=_recording("download", _feed_response),
+        )
+
+    loop_thread = threading.get_ident()  # asyncio.run used this thread
+    assert set(threads) == {"download", "hosts", "overlap"}
+    assert loop_thread not in threads.values()
+
+
+def test_a_route_inside_a_listed_network_is_flagged_as_overlap():
+    _, ingestor, _ = _run_threat_loop(lambda: [("198.51.100.128/25", 64501)])
+    inserted = [
+        c.args[1][0]["source"]
+        for c in ingestor._ch_execute_sync.call_args_list
+        if len(c.args) > 1
+    ]
+    assert inserted == ["Spamhaus (Overlap)"]

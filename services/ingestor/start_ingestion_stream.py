@@ -1,6 +1,7 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
 import asyncio
+import bisect
 import ipaddress
 import os
 import threading
@@ -85,6 +86,36 @@ def routes_containing_hosts(hosts, prefixes) -> set[str]:
                 matched.add(prefix)
                 break
     return matched
+
+
+def networks_overlapping(prefixes, networks) -> set[str]:
+    """The prefixes that overlap any of the networks.
+
+    The networks are merged into disjoint ranges, so each prefix costs one binary
+    search instead of a comparison with every network."""
+    ranges: dict[int, list[list[int]]] = {4: [], 6: []}
+    for net in sorted(
+        (ipaddress.ip_network(network) for network in networks),
+        key=lambda net: (net.version, int(net.network_address)),
+    ):
+        first, last = int(net.network_address), int(net.broadcast_address)
+        merged = ranges[net.version]
+        if merged and first <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], last)
+        else:
+            merged.append([first, last])
+    starts = {version: [r[0] for r in merged] for version, merged in ranges.items()}
+
+    found: set[str] = set()
+    for prefix in prefixes:
+        try:
+            net = ipaddress.ip_network(prefix, strict=False)
+        except ValueError:
+            continue
+        index = bisect.bisect_right(starts[net.version], int(net.broadcast_address)) - 1
+        if index >= 0 and ranges[net.version][index][1] >= int(net.network_address):
+            found.add(prefix)
+    return found
 
 
 class DataIngestor:
@@ -246,8 +277,10 @@ class DataIngestor:
                 # Source 1: Spamhaus DROP
                 try:
                     logger.info("threat_fetch source=spamhaus")
-                    r = requests.get(
-                        "https://www.spamhaus.org/drop/drop.txt", timeout=15
+                    r = await asyncio.to_thread(
+                        requests.get,
+                        "https://www.spamhaus.org/drop/drop.txt",
+                        timeout=15,
                     )
                     r.raise_for_status()  # a refused feed must be logged
                     if r.status_code == 200:
@@ -270,8 +303,10 @@ class DataIngestor:
                 # Source 2: CINS Army
                 try:
                     logger.info("threat_fetch source=cins")
-                    r = requests.get(
-                        "https://cinsscore.com/list/ci-badguys.txt", timeout=15
+                    r = await asyncio.to_thread(
+                        requests.get,
+                        "https://cinsscore.com/list/ci-badguys.txt",
+                        timeout=15,
                     )
                     r.raise_for_status()  # a refused feed must be logged
                     if r.status_code == 200:
@@ -300,15 +335,14 @@ class DataIngestor:
 
                 found_threats = 0
 
-                bad_networks_obj = []
-                for tp in threat_prefixes:
-                    try:
-                        bad_networks_obj.append(ipaddress.ip_network(tp))
-                    except ValueError:
-                        pass
-
-                host_routes = routes_containing_hosts(
-                    threat_ips, [prefix for prefix, _ in active_routes]
+                # CPU work in a thread: on the event loop it stalled the RIS
+                # stream long enough for the connection to drop.
+                prefixes = [prefix for prefix, _ in active_routes]
+                host_routes, listed_routes = await asyncio.to_thread(
+                    lambda: (
+                        routes_containing_hosts(threat_ips, prefixes),
+                        networks_overlapping(prefixes, threat_prefixes),
+                    )
                 )
 
                 for route_prefix, route_asn in active_routes:
@@ -317,16 +351,10 @@ class DataIngestor:
 
                         if route_prefix in threat_prefixes:
                             source_match = "Spamhaus (Exact)"
-
-                        if not source_match and route_prefix in host_routes:
+                        elif route_prefix in host_routes:
                             source_match = "CINS (Listed Host)"
-
-                        if not source_match:
-                            route_net = ipaddress.ip_network(route_prefix)
-                            for bad_net in bad_networks_obj:
-                                if bad_net.overlaps(route_net):
-                                    source_match = "Spamhaus (Overlap)"
-                                    break
+                        elif route_prefix in listed_routes:
+                            source_match = "Spamhaus (Overlap)"
 
                         if source_match:
                             # Precise category so the scorer can derive the
