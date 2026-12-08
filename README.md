@@ -225,7 +225,7 @@ make secrets
 | `API_SECRET_KEY` | API authentication key (use `openssl rand -hex 32`) |
 | `API_ADMIN_KEY` | Separate key for whitelist changes; if empty they are refused |
 | `API_READ_KEYS` | Optional `name:key` pairs, one per consumer, revocable one at a time |
-| `API_DB_PASSWORD`, `ENGINE_DB_PASSWORD` | Passwords of `asn_api` and `asn_engine`, the non-superuser accounts of the two services |
+| `API_DB_PASSWORD`, `ENGINE_DB_PASSWORD`, `INGESTOR_DB_PASSWORD` | Passwords of `asn_api`, `asn_engine` and `asn_ingestor`, the limited database accounts of the services |
 | `GRAFANA_DB_PASSWORD` | Password of `grafana_ro`, the SELECT-only account of the dashboards in Postgres and ClickHouse |
 
 ### Optional Variables

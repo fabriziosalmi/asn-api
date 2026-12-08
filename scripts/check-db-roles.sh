@@ -15,11 +15,12 @@ docker compose run --rm db-timeseries-roles
 
 pg() { # role password statement
   docker compose exec -T -e PGPASSWORD="$2" db-metadata \
-    psql -q -v ON_ERROR_STOP=1 -h db-metadata -U "$1" -d "$POSTGRES_DB" -c "$3" >/dev/null 2>&1
+    psql -q -v ON_ERROR_STOP=1 -h db-metadata -U "$1" -d "$POSTGRES_DB" -c "$3" </dev/null >/dev/null 2>&1
 }
-ch() { # statement
+# stdin is closed: with an INSERT, clickhouse-client would wait for more rows.
+ch() { # user password statement
   docker compose exec -T db-timeseries \
-    clickhouse-client --user grafana_ro --password "$GRAFANA_DB_PASSWORD" --query "$1" >/dev/null 2>&1
+    clickhouse-client --user "$1" --password "$2" --query "$3" </dev/null >/dev/null 2>&1
 }
 
 failed=0
@@ -53,14 +54,46 @@ no_role_may "${api[@]}"
 no_role_may "${engine[@]}"
 no_role_may "${grafana[@]}"
 
-allowed ch "SELECT count() FROM bgp_events"
-allowed ch "SELECT table FROM system.parts LIMIT 1"
-denied ch "INSERT INTO bgp_events (asn) VALUES (1)"
-denied ch "DROP TABLE bgp_events"
-denied ch "TRUNCATE TABLE threat_events"
-denied ch "CREATE TABLE intruder (x Int8) ENGINE = Memory"
-denied ch "SELECT * FROM url('http://db-timeseries:8123/ping', 'LineAsString')"
-denied ch "CREATE USER intruder"
+ch_api=(ch asn_api "$API_DB_PASSWORD")
+ch_engine=(ch asn_engine "$ENGINE_DB_PASSWORD")
+ch_ingestor=(ch asn_ingestor "$INGESTOR_DB_PASSWORD")
+ch_grafana=(ch grafana_ro "$GRAFANA_DB_PASSWORD")
+
+# The ingestor's inserts also feed the materialized views.
+allowed "${ch_ingestor[@]}" "INSERT INTO bgp_events (timestamp, asn, prefix, event_type) VALUES (now(), 64500, '192.0.2.0/24', 'announce')"
+allowed "${ch_ingestor[@]}" "INSERT INTO threat_events (timestamp, asn, source, category) VALUES (now(), 64500, 'check', 'spamhaus')"
+allowed "${ch_ingestor[@]}" "SELECT count() FROM bgp_events"
+allowed "${ch_api[@]}" "INSERT INTO api_requests (timestamp, endpoint) VALUES (now(), '/check')"
+allowed "${ch_api[@]}" "SELECT count() FROM asn_score_history"
+allowed "${ch_api[@]}" "SELECT count() FROM bgp_events"
+allowed "${ch_engine[@]}" "INSERT INTO asn_score_history (timestamp, asn, score) VALUES (now(), 64500, 100)"
+for table in bgp_events threat_events daily_metrics forensic_metrics; do
+  allowed "${ch_engine[@]}" "SELECT count() FROM $table"
+done
+allowed "${ch_grafana[@]}" "SELECT count() FROM bgp_events"
+allowed "${ch_grafana[@]}" "SELECT table FROM system.parts LIMIT 1"
+
+denied "${ch_api[@]}" "INSERT INTO bgp_events (asn) VALUES (1)"
+denied "${ch_api[@]}" "SELECT count() FROM threat_events"
+denied "${ch_engine[@]}" "INSERT INTO bgp_events (asn) VALUES (1)"
+denied "${ch_engine[@]}" "INSERT INTO threat_events (asn) VALUES (1)"
+denied "${ch_ingestor[@]}" "INSERT INTO asn_score_history (asn) VALUES (1)"
+denied "${ch_ingestor[@]}" "SELECT count() FROM api_requests"
+denied "${ch_ingestor[@]}" "SELECT source FROM threat_events"
+denied "${ch_grafana[@]}" "INSERT INTO bgp_events (asn) VALUES (1)"
+
+no_user_may() {
+  for statement in "DROP TABLE bgp_events" "TRUNCATE TABLE threat_events" \
+    "ALTER TABLE bgp_events DELETE WHERE 1" \
+    "CREATE TABLE intruder (x Int8) ENGINE = Memory" "CREATE USER intruder" \
+    "SELECT * FROM url('http://db-timeseries:8123/ping', 'LineAsString')"; do
+    denied "$@" "$statement"
+  done
+}
+no_user_may "${ch_api[@]}"
+no_user_may "${ch_engine[@]}"
+no_user_may "${ch_ingestor[@]}"
+no_user_may "${ch_grafana[@]}"
 
 [ "$failed" = 0 ] && echo "database accounts: ok"
 exit "$failed"

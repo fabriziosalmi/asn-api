@@ -249,6 +249,7 @@ services:
 POSTGRES_PASSWORD=<strong-random-password>
 API_DB_PASSWORD=<strong-random-password>
 ENGINE_DB_PASSWORD=<strong-random-password>
+INGESTOR_DB_PASSWORD=<strong-random-password>
 CLICKHOUSE_PASSWORD=<strong-random-password>
 
 # API

@@ -17,10 +17,11 @@ The latest `7.x` release receives security fixes. Older majors are not maintaine
   `make secrets` (`openssl rand -hex 32`). Never commit `.env`.
 - **Revocation**: give each consumer its own key in `API_READ_KEYS` and remove
   the entry to revoke it. See `docs/api/authentication.md`.
-- **Database access**: the API and the engine use Postgres accounts that are not
-  superusers (`asn_api`, `asn_engine`), and Grafana a SELECT-only `grafana_ro`
-  in Postgres and ClickHouse. The API, the engine and the ingestor share one
-  ClickHouse account.
+- **Database access**: every service has its own account (`asn_api`,
+  `asn_engine`, `asn_ingestor`) with only what its queries use, none of them a
+  Postgres superuser, and Grafana a SELECT-only `grafana_ro`. The administrator
+  accounts (`POSTGRES_USER`, `CLICKHOUSE_USER`) are for setup, migrations and
+  backups.
 - **Authentication**: all API endpoints require `X-API-Key`, including `/feeds/edl`
   and the WebSocket firehose (send the key as the `X-API-Key` handshake header so
   it does not appear in URLs or proxy logs).

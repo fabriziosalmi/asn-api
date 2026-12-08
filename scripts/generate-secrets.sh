@@ -28,6 +28,7 @@ grafana_pass=$(gen 24)
 grafana_db_pass=$(gen 24)
 api_db_pass=$(gen 24)
 engine_db_pass=$(gen 24)
+ingestor_db_pass=$(gen 24)
 
 sed \
   -e "s|API_SECRET_KEY=.*|API_SECRET_KEY=${api_key}|" \
@@ -38,6 +39,7 @@ sed \
   -e "s|GRAFANA_DB_PASSWORD=.*|GRAFANA_DB_PASSWORD=${grafana_db_pass}|" \
   -e "s|API_DB_PASSWORD=.*|API_DB_PASSWORD=${api_db_pass}|" \
   -e "s|ENGINE_DB_PASSWORD=.*|ENGINE_DB_PASSWORD=${engine_db_pass}|" \
+  -e "s|INGESTOR_DB_PASSWORD=.*|INGESTOR_DB_PASSWORD=${ingestor_db_pass}|" \
   .env.example > .env
 
 echo "Wrote .env with freshly generated secrets."

@@ -2,6 +2,20 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
+## [Unreleased]
+### Breaking
+- **`INGESTOR_DB_PASSWORD` is required.** Add it to `.env`, then run
+  `docker compose up -d --build`. Without it Compose stops with a message and the
+  running stack is left as it is.
+
+### Security
+- The API, the engine and the ingestor each have their own ClickHouse account
+  (`asn_api`, `asn_engine`, `asn_ingestor`) with only the privileges their
+  queries use, instead of sharing the administrator account. `API_DB_PASSWORD`
+  and `ENGINE_DB_PASSWORD` now cover Postgres and ClickHouse.
+- A privilege granted by hand to one of these accounts, or to Grafana's, is
+  removed at the next `up`.
+
 ## [7.5.3] - Least-privilege database accounts (Dec 2026)
 ### Breaking
 - **`API_DB_PASSWORD` and `ENGINE_DB_PASSWORD` are required.** Add both to

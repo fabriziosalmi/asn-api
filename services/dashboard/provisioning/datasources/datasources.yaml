@@ -12,7 +12,7 @@ datasources:
       host: asn_db_history
       port: 8123
       protocol: http
-      username: grafana_ro # SELECT only, see services/db-timeseries/grafana_user.sh
+      username: grafana_ro # SELECT only, see services/db-timeseries/users.sh
     secureJsonData:
       password: ${GRAFANA_DB_PASSWORD}
 
