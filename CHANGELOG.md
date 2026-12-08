@@ -2,7 +2,7 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
-## [Unreleased]
+## [7.5.4] - Separate ClickHouse accounts (Dec 2026)
 ### Breaking
 - **`INGESTOR_DB_PASSWORD` is required.** Add it to `.env`, then run
   `docker compose up -d --build`. Without it Compose stops with a message and the

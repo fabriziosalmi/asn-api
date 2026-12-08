@@ -249,7 +249,7 @@ curl http://localhost:80/api/health
 {
   "status": "healthy",
   "timestamp": "2026-03-29T10:00:00.000000",
-  "version": "7.5.3",
+  "version": "7.5.4",
   "dependencies": {
     "postgres": "up",
     "clickhouse": "up",
