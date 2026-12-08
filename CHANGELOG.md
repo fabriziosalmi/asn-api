@@ -2,6 +2,26 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
+## [Unreleased]
+### Breaking
+- **`API_DB_PASSWORD` and `ENGINE_DB_PASSWORD` are required.** Add both to
+  `.env` before upgrading, then run
+  `docker compose up -d --build --remove-orphans`. Without them Compose stops
+  with a message and the running stack is left as it is.
+- **Migrations need the owner account.** The services can no longer change the
+  schema: see "Database Migrations" in `docs/guide/configuration.md`.
+- **Grafana's ClickHouse panels need `GRAFANA_DB_PASSWORD`** too, not only the
+  Postgres ones.
+
+### Security
+- The API and the engine log in to Postgres as `asn_api` and `asn_engine`, which
+  are not superusers and hold only the privileges their queries use.
+- Grafana reads ClickHouse as `grafana_ro`, which can only SELECT. It used the
+  application account, which could create and drop tables and, with `url()`,
+  reach other services on the internal network.
+- The accounts are created by `db-metadata-roles` and `db-timeseries-roles` on
+  every `up`; `db-metadata-roles` replaces `db-grafana-role`.
+
 ## [7.5.2] - Audit remediation (Dec 2026)
 ### Breaking
 - **Whitelist changes need `API_ADMIN_KEY`.** The read key can no longer call
