@@ -2,7 +2,7 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
-## [Unreleased]
+## [7.5.3] - Least-privilege database accounts (Dec 2026)
 ### Breaking
 - **`API_DB_PASSWORD` and `ENGINE_DB_PASSWORD` are required.** Add both to
   `.env` before upgrading, then run
