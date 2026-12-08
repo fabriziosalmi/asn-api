@@ -18,8 +18,9 @@ cp .env.example .env
 |----------|-------------|
 | `POSTGRES_USER` | PostgreSQL username |
 | `POSTGRES_PASSWORD` | PostgreSQL password |
-| `API_DB_PASSWORD` | Password of `asn_api`, the account the API logs in with |
-| `ENGINE_DB_PASSWORD` | Password of `asn_engine`, the account the engine logs in with |
+| `API_DB_PASSWORD` | Password of `asn_api`, the account of the API in Postgres and ClickHouse |
+| `ENGINE_DB_PASSWORD` | Password of `asn_engine`, the account of the engine in Postgres and ClickHouse |
+| `INGESTOR_DB_PASSWORD` | Password of `asn_ingestor`, the account of the ingestor in ClickHouse |
 | `API_SECRET_KEY` | API authentication key (`openssl rand -hex 32`) |
 
 ### Database Settings
@@ -29,7 +30,7 @@ cp .env.example .env
 | `POSTGRES_DB` | asn_registry | PostgreSQL database name |
 | `DB_META_HOST` | db-metadata | PostgreSQL host |
 | `DB_TS_HOST` | db-timeseries | ClickHouse host |
-| `CLICKHOUSE_USER` | default | ClickHouse username |
+| `CLICKHOUSE_USER` | default | ClickHouse administrator, for setup and backups; the services use their own accounts |
 | `CLICKHOUSE_PASSWORD` | (empty) | ClickHouse password |
 | `REDIS_HOST` | broker-cache | Redis host |
 | `BROKER_URL` | redis://broker-cache:6379/0 | Celery broker URL |

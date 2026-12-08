@@ -64,10 +64,13 @@ services:
       CH_DATABASE: ${CLICKHOUSE_DB:-default}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?add API_DB_PASSWORD to .env, see .env.example}
+      ENGINE_DB_PASSWORD: ${ENGINE_DB_PASSWORD:?add ENGINE_DB_PASSWORD to .env, see .env.example}
+      INGESTOR_DB_PASSWORD: ${INGESTOR_DB_PASSWORD:?add INGESTOR_DB_PASSWORD to .env, see .env.example}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
     volumes:
-      - ./services/db-timeseries/grafana_user.sh:/grafana_user.sh:ro
-    entrypoint: ["sh", "/grafana_user.sh"]
+      - ./services/db-timeseries/users.sh:/users.sh:ro
+    entrypoint: ["sh", "/users.sh"]
     networks:
       - asn_backend
     deploy:
@@ -135,11 +138,13 @@ services:
         condition: service_healthy
       db-timeseries:
         condition: service_healthy
+      db-timeseries-roles:
+        condition: service_completed_successfully
     environment:
       - BROKER_URL=redis://broker-cache:6379/0
       - DB_TS_HOST=db-timeseries
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
+      - CLICKHOUSE_USER=asn_ingestor
+      - CLICKHOUSE_PASSWORD=${INGESTOR_DB_PASSWORD:?add INGESTOR_DB_PASSWORD to .env, see .env.example}
       - PYTHONUNBUFFERED=1
       - RIPE_RIS_ENABLED=true
       - LOG_FORMAT=${LOG_FORMAT:-json}
@@ -163,13 +168,15 @@ services:
         condition: service_completed_successfully
       db-timeseries:
         condition: service_healthy
+      db-timeseries-roles:
+        condition: service_completed_successfully
       broker-cache:
         condition: service_healthy
     environment:
       - DB_META_HOST=db-metadata
       - DB_TS_HOST=db-timeseries
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
+      - CLICKHOUSE_USER=asn_engine
+      - CLICKHOUSE_PASSWORD=${ENGINE_DB_PASSWORD:?add ENGINE_DB_PASSWORD to .env, see .env.example}
       - BROKER_URL=redis://broker-cache:6379/0
       - POSTGRES_USER=asn_engine
       - POSTGRES_PASSWORD=${ENGINE_DB_PASSWORD:?add ENGINE_DB_PASSWORD to .env, see .env.example}
@@ -199,6 +206,8 @@ services:
         condition: service_completed_successfully
       db-timeseries:
         condition: service_healthy
+      db-timeseries-roles:
+        condition: service_completed_successfully
       broker-cache:
         condition: service_healthy
     environment:
@@ -208,8 +217,8 @@ services:
       - POSTGRES_USER=asn_api
       - POSTGRES_PASSWORD=${API_DB_PASSWORD:?add API_DB_PASSWORD to .env, see .env.example}
       - POSTGRES_DB=${POSTGRES_DB}
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
+      - CLICKHOUSE_USER=asn_api
+      - CLICKHOUSE_PASSWORD=${API_DB_PASSWORD:?add API_DB_PASSWORD to .env, see .env.example}
       - API_SECRET_KEY=${API_SECRET_KEY}
       - API_ADMIN_KEY=${API_ADMIN_KEY:-}
       - API_READ_KEYS=${API_READ_KEYS:-}
