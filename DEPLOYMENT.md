@@ -144,8 +144,8 @@ docker compose exec -T -u root db-timeseries \
 docker compose exec -T db-timeseries clickhouse-client \
     --query="RESTORE DATABASE default FROM Disk('backups', 'clickhouse-STAMP.zip')"
 
-# the restored tables carry no grants: give Grafana's role its SELECT back
-docker compose run --rm db-grafana-role
+# the restored tables carry no grants: give the service accounts theirs back
+docker compose run --rm db-metadata-roles
 
 docker compose start asn-api asn-engine asn-ingestor
 ```
@@ -247,6 +247,8 @@ services:
 ```bash
 # Database
 POSTGRES_PASSWORD=<strong-random-password>
+API_DB_PASSWORD=<strong-random-password>
+ENGINE_DB_PASSWORD=<strong-random-password>
 CLICKHOUSE_PASSWORD=<strong-random-password>
 
 # API

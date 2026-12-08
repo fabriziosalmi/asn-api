@@ -12,15 +12,15 @@ datasources:
       host: asn_db_history
       port: 8123
       protocol: http
+      username: grafana_ro # SELECT only, see services/db-timeseries/grafana_user.sh
     secureJsonData:
-      username: ${CLICKHOUSE_USER}
-      password: ${CLICKHOUSE_PASSWORD}
+      password: ${GRAFANA_DB_PASSWORD}
 
   - name: ASN-Metadata (Postgres)
     type: postgres
     uid: postgres-asn
     url: asn_db_meta:5432
-    user: grafana_ro # SELECT only, see services/db-metadata/grafana_role.sh
+    user: grafana_ro # SELECT only, see services/db-metadata/roles.sh
     database: ${POSTGRES_DB}
     jsonData:
       sslmode: "disable"

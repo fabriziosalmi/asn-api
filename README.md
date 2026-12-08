@@ -225,7 +225,8 @@ make secrets
 | `API_SECRET_KEY` | API authentication key (use `openssl rand -hex 32`) |
 | `API_ADMIN_KEY` | Separate key for whitelist changes; if empty they are refused |
 | `API_READ_KEYS` | Optional `name:key` pairs, one per consumer, revocable one at a time |
-| `GRAFANA_DB_PASSWORD` | Password of the SELECT-only Postgres role used by the dashboards |
+| `API_DB_PASSWORD`, `ENGINE_DB_PASSWORD` | Passwords of `asn_api` and `asn_engine`, the non-superuser accounts of the two services |
+| `GRAFANA_DB_PASSWORD` | Password of `grafana_ro`, the SELECT-only account of the dashboards in Postgres and ClickHouse |
 
 ### Optional Variables
 
@@ -249,7 +250,7 @@ Tables: `asn_registry`, `asn_signals`, `asn_whitelist`
 
 Indexes on: `total_score`, `risk_level`, `last_scored_at`, `asn_signals.asn`, `asn_whitelist.asn`
 
-Schema managed via **Alembic** migrations (`services/api/migrations/`). For existing databases: `alembic stamp 001_baseline`. For new databases: `alembic upgrade head`.
+Schema managed via **Alembic** migrations (`services/api/migrations/`), run with the owner account: see [Database Migrations](docs/guide/configuration.md#database-migrations).
 
 ### ClickHouse (Time-Series Database)
 

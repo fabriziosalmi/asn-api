@@ -18,6 +18,8 @@ cp .env.example .env
 |----------|-------------|
 | `POSTGRES_USER` | PostgreSQL username |
 | `POSTGRES_PASSWORD` | PostgreSQL password |
+| `API_DB_PASSWORD` | Password of `asn_api`, the account the API logs in with |
+| `ENGINE_DB_PASSWORD` | Password of `asn_engine`, the account the engine logs in with |
 | `API_SECRET_KEY` | API authentication key (`openssl rand -hex 32`) |
 
 ### Database Settings
@@ -69,7 +71,7 @@ cp .env.example .env
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `GRAFANA_ADMIN_PASSWORD` | (required) | Grafana admin password — no default, must be set explicitly |
-| `GRAFANA_DB_PASSWORD` | (empty) | Password of `grafana_ro`, the SELECT-only Postgres role of the dashboards; if empty the Postgres panels do not load |
+| `GRAFANA_DB_PASSWORD` | (empty) | Password of `grafana_ro`, the SELECT-only account of the dashboards in Postgres and ClickHouse; if empty the panels do not load |
 
 ## Docker Compose Overrides
 
@@ -92,19 +94,25 @@ services:
 
 ## Database Migrations
 
-Schema changes are managed with Alembic:
+Schema changes are managed with Alembic. `POSTGRES_USER` owns the schema; the
+accounts of the services cannot change it, so run migrations as the owner:
 
 ```bash
+set -a; . ./.env; set +a
+migrate() { docker compose run --rm -e POSTGRES_USER -e POSTGRES_PASSWORD asn-api alembic "$@"; }
+
 # For existing databases (mark current schema as baseline)
-cd services/api
-alembic stamp 001_baseline
+migrate stamp 001_baseline
 
 # For new databases
-alembic upgrade head
+migrate upgrade head
 
-# Create a new migration (hand-written: see note below)
-alembic revision -m "description"
+# After a migration that adds a table or a kind of query, add the grant to
+# services/db-metadata/roles.sh and apply it
+docker compose run --rm db-metadata-roles
 ```
+
+Write a new migration with `cd services/api && alembic revision -m "description"`.
 
 Migrations are **written by hand**. `migrations/env.py` sets `target_metadata = None`
 because the project has no declarative SQLAlchemy models, so `--autogenerate` would

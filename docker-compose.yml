@@ -27,8 +27,8 @@ services:
           cpus: '0.50'
           memory: 512M
 
-  # One-shot: creates or updates Grafana's SELECT-only role, then exits.
-  db-grafana-role:
+  # One-shot jobs: create or update the database accounts, then exit.
+  db-metadata-roles:
     image: postgres:15-alpine
     restart: "no"
     depends_on:
@@ -39,10 +39,12 @@ services:
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?add API_DB_PASSWORD to .env, see .env.example}
+      ENGINE_DB_PASSWORD: ${ENGINE_DB_PASSWORD:?add ENGINE_DB_PASSWORD to .env, see .env.example}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
     volumes:
-      - ./services/db-metadata/grafana_role.sh:/grafana_role.sh:ro
-    entrypoint: ["sh", "/grafana_role.sh"]
+      - ./services/db-metadata/roles.sh:/roles.sh:ro
+    entrypoint: ["sh", "/roles.sh"]
     networks:
       - asn_backend
     deploy:
@@ -50,6 +52,29 @@ services:
         limits:
           cpus: '0.25'
           memory: 128M
+
+  db-timeseries-roles:
+    image: clickhouse/clickhouse-server:26.6
+    restart: "no"
+    depends_on:
+      db-timeseries:
+        condition: service_healthy
+    environment:
+      CH_HOST: db-timeseries
+      CH_DATABASE: ${CLICKHOUSE_DB:-default}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
+    volumes:
+      - ./services/db-timeseries/grafana_user.sh:/grafana_user.sh:ro
+    entrypoint: ["sh", "/grafana_user.sh"]
+    networks:
+      - asn_backend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
 
   db-timeseries:
     # Pinned: a stateful store must not change major version on a `pull`.
@@ -134,6 +159,8 @@ services:
     depends_on:
       db-metadata:
         condition: service_healthy
+      db-metadata-roles:
+        condition: service_completed_successfully
       db-timeseries:
         condition: service_healthy
       broker-cache:
@@ -144,8 +171,8 @@ services:
       - CLICKHOUSE_USER=${CLICKHOUSE_USER}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
       - BROKER_URL=redis://broker-cache:6379/0
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_USER=asn_engine
+      - POSTGRES_PASSWORD=${ENGINE_DB_PASSWORD:?add ENGINE_DB_PASSWORD to .env, see .env.example}
       - POSTGRES_DB=${POSTGRES_DB}
       - LOG_FORMAT=${LOG_FORMAT:-json}
     networks:
@@ -168,6 +195,8 @@ services:
     depends_on:
       db-metadata:
         condition: service_healthy
+      db-metadata-roles:
+        condition: service_completed_successfully
       db-timeseries:
         condition: service_healthy
       broker-cache:
@@ -176,8 +205,8 @@ services:
       - DB_META_HOST=db-metadata
       - DB_TS_HOST=db-timeseries
       - REDIS_HOST=broker-cache
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_USER=asn_api
+      - POSTGRES_PASSWORD=${API_DB_PASSWORD:?add API_DB_PASSWORD to .env, see .env.example}
       - POSTGRES_DB=${POSTGRES_DB}
       - CLICKHOUSE_USER=${CLICKHOUSE_USER}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
@@ -211,8 +240,6 @@ services:
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_AUTH_ANONYMOUS_ENABLED=false
       - GF_INSTALL_PLUGINS=grafana-clickhouse-datasource
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
       - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-}
       - POSTGRES_DB=${POSTGRES_DB}
     networks:
@@ -223,7 +250,9 @@ services:
         condition: service_healthy
       db-metadata:
         condition: service_healthy
-      db-grafana-role:
+      db-metadata-roles:
+        condition: service_completed_successfully
+      db-timeseries-roles:
         condition: service_completed_successfully
     deploy:
       resources:
