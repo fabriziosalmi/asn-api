@@ -2,7 +2,7 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
-## [Unreleased] - Audit remediation, second pass (Dec 2026)
+## [7.5.2] - Audit remediation (Dec 2026)
 ### Breaking
 - **Whitelist changes need `API_ADMIN_KEY`.** The read key can no longer call
   `POST /v1/whitelist`. Set a second key of at least 32 characters; until then
@@ -72,7 +72,7 @@ All notable changes to the ASN Risk Intelligence Platform.
   Scripts that addressed `asn_api_gateway` or `asn_worker_scoring` must use the
   service name.
 
-_Also unreleased, from the first audit pass (Sep 2026) and the weeks after 7.5.1:_
+_Also in 7.5.2, from the first audit pass (Sep 2026) and the weeks after 7.5.1:_
 
 ### Build and licence
 - The project is now MIT licensed (it was under a custom non-commercial
