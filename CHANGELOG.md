@@ -12,8 +12,22 @@ All notable changes to the ASN Risk Intelligence Platform.
 - **`CHANGE_ME` placeholders are refused at startup** by the API and the engine.
   On an existing database, change the password inside the database as well
   (`ALTER USER`), because the volume keeps the one it was created with.
+- **Grafana needs `GRAFANA_DB_PASSWORD`.** It no longer connects to Postgres as
+  the database superuser. Add the variable to `.env` and run
+  `docker compose up -d`; until then the Postgres panels do not load.
+
+### Added
+- `API_READ_KEYS`: one named read key per consumer. Removing an entry and
+  running `docker compose up -d` revokes that key only. The API logs the name of
+  the key used on each authenticated request, never the key.
 
 ### Security
+- Grafana reads Postgres through `grafana_ro`, which can only SELECT from the
+  three application tables, and its container no longer receives the superuser
+  password. A one-shot `db-grafana-role` service creates the role on every
+  `up`, so existing volumes get it too.
+- Backups are taken with `--no-privileges`, so a dump restores into a database
+  where `grafana_ro` does not exist yet.
 - A key still sent in the URL is redacted from the uvicorn logs.
 - `scripts/generate-secrets.sh` writes `.env` readable by its owner only.
 - Bulk checks reject out-of-range ASNs and history rejects `days`/`limit` below 1
@@ -58,7 +72,13 @@ All notable changes to the ASN Risk Intelligence Platform.
   Scripts that addressed `asn_api_gateway` or `asn_worker_scoring` must use the
   service name.
 
-## [Unreleased] - Audit remediation, first pass (Sep 2026)
+_Also unreleased, from the first audit pass (Sep 2026) and the weeks after 7.5.1:_
+
+### Build and licence
+- The project is now MIT licensed (it was under a custom non-commercial
+  licence). `DATA_SOURCES.md` lists the terms of the upstream feeds.
+- The API installs `greenlet`, which its async database engine needs.
+
 ### Fixed
 - **Internal control plane no longer reachable from the edge**: nginx blocked
   only `/api/metrics`, so `DELETE /api/v1/internal/cache/{asn}` was proxied to

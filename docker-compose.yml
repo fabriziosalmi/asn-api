@@ -27,6 +27,30 @@ services:
           cpus: '0.50'
           memory: 512M
 
+  # One-shot: creates or updates Grafana's SELECT-only role, then exits.
+  db-grafana-role:
+    image: postgres:15-alpine
+    restart: "no"
+    depends_on:
+      db-metadata:
+        condition: service_healthy
+    environment:
+      PGHOST: db-metadata
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
+    volumes:
+      - ./services/db-metadata/grafana_role.sh:/grafana_role.sh:ro
+    entrypoint: ["sh", "/grafana_role.sh"]
+    networks:
+      - asn_backend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
   db-timeseries:
     # Pinned: a stateful store must not change major version on a `pull`.
     image: clickhouse/clickhouse-server:26.6
@@ -159,6 +183,7 @@ services:
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
       - API_SECRET_KEY=${API_SECRET_KEY}
       - API_ADMIN_KEY=${API_ADMIN_KEY:-}
+      - API_READ_KEYS=${API_READ_KEYS:-}
       - CACHE_TTL=${CACHE_TTL:-60}
       - API_RATE_LIMIT=${API_RATE_LIMIT:-100}
       - CORS_ORIGINS=${CORS_ORIGINS}
@@ -188,8 +213,7 @@ services:
       - GF_INSTALL_PLUGINS=grafana-clickhouse-datasource
       - CLICKHOUSE_USER=${CLICKHOUSE_USER}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-}
       - POSTGRES_DB=${POSTGRES_DB}
     networks:
       - asn_backend
@@ -199,6 +223,8 @@ services:
         condition: service_healthy
       db-metadata:
         condition: service_healthy
+      db-grafana-role:
+        condition: service_completed_successfully
     deploy:
       resources:
         limits:

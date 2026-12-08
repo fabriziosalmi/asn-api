@@ -111,7 +111,7 @@ mkdir -p "$BACKUP_DIR"
 
 # PostgreSQL
 docker compose exec -T db-metadata \
-    sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" "$POSTGRES_DB"' |
+    sh -c 'pg_dump --clean --if-exists --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"' |
     gzip > "$BACKUP_DIR/postgres-$STAMP.sql.gz"
 
 # ClickHouse: written to the clickhouse_backups volume, then moved to the host
@@ -143,6 +143,9 @@ docker compose exec -T -u root db-timeseries \
     chown clickhouse:clickhouse /backups/clickhouse-STAMP.zip
 docker compose exec -T db-timeseries clickhouse-client \
     --query="RESTORE DATABASE default FROM Disk('backups', 'clickhouse-STAMP.zip')"
+
+# the restored tables carry no grants: give Grafana's role its SELECT back
+docker compose run --rm db-grafana-role
 
 docker compose start asn-api asn-engine asn-ingestor
 ```
@@ -248,6 +251,8 @@ CLICKHOUSE_PASSWORD=<strong-random-password>
 
 # API
 API_SECRET_KEY=<hex-32-bytes>
+API_ADMIN_KEY=<another-hex-32-bytes>
+API_READ_KEYS=
 API_RATE_LIMIT=100
 
 # Ingestion
@@ -256,6 +261,7 @@ THREAT_FEED_INTERVAL=3600
 
 # Monitoring
 GRAFANA_ADMIN_PASSWORD=<strong-password>
+GRAFANA_DB_PASSWORD=<another-strong-password>
 ```
 
 ### 9. SSL/TLS Certificates

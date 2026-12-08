@@ -265,15 +265,30 @@ def _matches_key(provided: str | None, expected: str | None) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
 
 
-def _verify_api_key(provided: str | None) -> bool:
-    """True only if `provided` matches the configured read key exactly."""
-    return _matches_key(provided, settings.api_secret_key)
+def _read_key_name(provided: str | None) -> str | None:
+    """Name of the read key `provided` matches exactly, or None. Every key is
+    compared, so the response time does not tell which one matched."""
+    found = None
+    for name, key in settings.read_keys().items():
+        if _matches_key(provided, key):
+            found = name
+    return found
 
 
 async def get_api_key(request: Request, api_key_header: str = Security(api_key_header)):
-    if not _verify_api_key(api_key_header):
+    key_name = _read_key_name(api_key_header)
+    if key_name is None:
         logger.warning("auth_failure", extra={"ip": _client_ip(request)})
         raise HTTPException(status_code=403, detail="Invalid or Missing API Key")
+    # Says who still uses a key before it is revoked. The name, never the key.
+    logger.info(
+        "api_auth",
+        extra={
+            "key_name": key_name,
+            "path": request.url.path,
+            "ip": _client_ip(request),
+        },
+    )
     return api_key_header
 
 
@@ -1352,11 +1367,13 @@ async def websocket_firehose(websocket: WebSocket):
     if not provided_key and len(parts) == 2 and parts[0] == WS_KEY_SUBPROTOCOL:
         subprotocol, provided_key = parts
     # Closing before accept refuses the handshake itself.
-    if not _verify_api_key(provided_key):
+    key_name = _read_key_name(provided_key)
+    if key_name is None:
         logger.warning("ws_auth_failure")
         await websocket.close(code=1008)
         return
     await websocket.accept(subprotocol=subprotocol)
+    logger.info("ws_auth", extra={"key_name": key_name})
 
     QUEUE_MAX = 100
     SEND_TIMEOUT = 5.0

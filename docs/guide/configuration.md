@@ -38,6 +38,8 @@ cp .env.example .env
 |----------|---------|-------------|
 | `CACHE_TTL` | 60 | API cache duration in seconds (0-3600) |
 | `API_RATE_LIMIT` | 100 | Requests per minute per IP (1-10000) |
+| `API_ADMIN_KEY` | (empty) | Key for whitelist changes; if empty they are refused |
+| `API_READ_KEYS` | (empty) | More read keys as `name:key,name:key`, revocable one at a time |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins (`*` disables credentialed requests) |
 
 ### Logging Settings
@@ -67,6 +69,7 @@ cp .env.example .env
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `GRAFANA_ADMIN_PASSWORD` | (required) | Grafana admin password — no default, must be set explicitly |
+| `GRAFANA_DB_PASSWORD` | (empty) | Password of `grafana_ro`, the SELECT-only Postgres role of the dashboards; if empty the Postgres panels do not load |
 
 ## Docker Compose Overrides
 
