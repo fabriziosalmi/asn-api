@@ -489,4 +489,4 @@ The application code is released under the permissive MIT License. Note that the
 ---
 
 **Last Updated**: July 2026
-**Version**: 7.5.0
+**Version**: 7.5.2
