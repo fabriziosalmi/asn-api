@@ -1441,3 +1441,84 @@ def test_unverified_peeringdb_profile_is_not_reported_as_missing():
 
     row = dict(ASN_9009_M247_HIGH_RISK, has_peeringdb_profile=None)
     assert "META_NO_PDB" not in [d.code for d in generate_penalty_details(row)]
+
+
+# --- Named read keys ---
+
+EDL_KEY = "edl-firewall-read-key-0123456789abcd"
+SOC_KEY = "soc-dashboard-read-key-0123456789abc"
+
+
+@pytest.fixture
+def named_keys():
+    from api.main import settings
+
+    with patch.object(settings, "api_read_keys", f"edl:{EDL_KEY}, soc:{SOC_KEY},"):
+        yield settings
+
+
+def _edl_status(client, key):
+    return client.get("/feeds/edl", headers={"X-API-Key": key}).status_code
+
+
+def test_every_named_key_reads(client, api_key, mock_dependencies, named_keys):
+    mock_dependencies[3].execute.return_value.fetchall.return_value = []
+    for key in (api_key, EDL_KEY, SOC_KEY):
+        assert _edl_status(client, key) == 200
+
+
+def test_removing_an_entry_revokes_that_key_only(
+    client, mock_dependencies, named_keys
+):
+    mock_dependencies[3].execute.return_value.fetchall.return_value = []
+    with patch.object(named_keys, "api_read_keys", f"soc:{SOC_KEY}"):
+        assert _edl_status(client, EDL_KEY) == 403
+        assert _edl_status(client, SOC_KEY) == 200
+
+
+def test_a_named_key_cannot_change_the_whitelist(
+    client, mock_dependencies, named_keys
+):
+    assert _whitelist(client, EDL_KEY).status_code == 403
+    mock_dependencies[3].execute.assert_not_called()
+
+
+def test_a_named_key_opens_the_stream(client, mock_dependencies, named_keys):
+    _pubsub(mock_dependencies[0], ["hello"])
+    with client.websocket_connect("/v1/stream", headers={"X-API-Key": SOC_KEY}) as ws:
+        assert ws.receive_text() == "hello"
+
+
+def test_the_log_names_the_key_and_never_prints_it(
+    client, mock_dependencies, named_keys, caplog
+):
+    mock_dependencies[3].execute.return_value.fetchall.return_value = []
+    with caplog.at_level("INFO", logger="asn_api"):
+        assert _edl_status(client, EDL_KEY) == 200
+    records = [r for r in caplog.records if r.getMessage() == "api_auth"]
+    assert [(r.key_name, r.path) for r in records] == [("edl", "/feeds/edl")]
+    assert all(EDL_KEY not in str(r.__dict__) for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        (EDL_KEY, "not name:key"),
+        (f"{EDL_KEY}:edl", "shorter than 32"),  # swapped around
+        (f"bad name:{EDL_KEY}", "not name:key"),
+        (f"default:{EDL_KEY}", "reuses a name"),
+        (f"a:{EDL_KEY},a:{SOC_KEY}", "reuses a name"),
+        (f"a:{EDL_KEY},b:{EDL_KEY}", "repeats a read key"),
+        ("a:CHANGE_ME_GENERATE_WITH_openssl_rand_hex_32", "placeholder"),
+        (f"a:{os.environ['API_SECRET_KEY']}", "repeats a read key"),
+        (f"a:{os.environ['API_ADMIN_KEY']}", "must not contain API_ADMIN_KEY"),
+    ],
+)
+def test_bad_read_keys_stop_startup_without_quoting_them(value, reason):
+    from api_settings import Settings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match=reason) as failed:
+        Settings(api_read_keys=value)
+    for secret in (EDL_KEY, SOC_KEY, os.environ["API_SECRET_KEY"]):
+        assert secret not in str(failed.value)

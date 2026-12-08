@@ -28,11 +28,11 @@ Add to your `.env` file:
 API_SECRET_KEY=your-generated-key-here
 ```
 
-Or set directly:
+After changing a key, recreate the container so that it reads the new value
+(`docker compose restart` keeps the old environment):
 
 ```bash
-export API_SECRET_KEY="your-generated-key"
-docker-compose restart asn-api
+docker compose up -d asn-api
 ```
 
 ## Admin Key
@@ -78,6 +78,28 @@ All requests (authenticated or not) are subject to per-IP rate limiting. Limits 
 
 Configure the limit via the `API_RATE_LIMIT` environment variable (default: 100 requests/minute).
 
-## Multiple API Keys
+## Named Read Keys
 
-For multi-tenant deployments, implement a key management layer using a reverse proxy or API gateway. The platform supports one read key and one admin key.
+Give each consumer (a firewall pulling the EDL, a dashboard, a script) its own
+key, so that one can be revoked without touching the others. `API_READ_KEYS` is
+a comma separated list of `name:key` pairs:
+
+```bash
+API_READ_KEYS=edl-firewall:KEY_ONE,soc-dashboard:KEY_TWO
+```
+
+Names use letters, digits, `.`, `_` and `-`; `default` is reserved for
+`API_SECRET_KEY`. Keys have at least 32 characters and must all differ,
+including from the two other keys. The API refuses to start otherwise.
+
+Named keys can do what `API_SECRET_KEY` can, and cannot change the whitelist.
+
+**Revoke a key:** remove its entry and run `docker compose up -d asn-api`. The
+API is recreated, which also closes open `/v1/stream` connections.
+
+**Retire `API_SECRET_KEY`:** it cannot be empty. Move its consumers to named
+keys, then set it to a new value that nobody holds.
+
+Each authenticated request is logged as `api_auth` (`ws_auth` for the stream)
+with `key_name`, so you can see who still uses a key before removing it. Keys
+are not scoped and do not expire.

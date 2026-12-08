@@ -15,6 +15,10 @@ The latest `7.x` release receives security fixes. Older majors are not maintaine
 
 - **API key**: `API_SECRET_KEY` must be at least 32 characters. Generate one with
   `make secrets` (`openssl rand -hex 32`). Never commit `.env`.
+- **Revocation**: give each consumer its own key in `API_READ_KEYS` and remove
+  the entry to revoke it. See `docs/api/authentication.md`.
+- **Database access**: Grafana connects to Postgres as `grafana_ro`
+  (SELECT only). The API and the engine still use the owner account.
 - **Authentication**: all API endpoints require `X-API-Key`, including `/feeds/edl`
   and the WebSocket firehose (send the key as the `X-API-Key` handshake header so
   it does not appear in URLs or proxy logs).

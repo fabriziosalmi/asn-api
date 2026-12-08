@@ -224,6 +224,8 @@ make secrets
 | `POSTGRES_PASSWORD` | PostgreSQL password |
 | `API_SECRET_KEY` | API authentication key (use `openssl rand -hex 32`) |
 | `API_ADMIN_KEY` | Separate key for whitelist changes; if empty they are refused |
+| `API_READ_KEYS` | Optional `name:key` pairs, one per consumer, revocable one at a time |
+| `GRAFANA_DB_PASSWORD` | Password of the SELECT-only Postgres role used by the dashboards |
 
 ### Optional Variables
 

@@ -84,6 +84,22 @@ jobs:
           -v /tmp/nginx.test.conf:/etc/nginx/nginx.conf:ro \
           nginx:stable-alpine -t
 
+    - name: Grafana's Postgres role can read and cannot write
+      run: |
+        docker compose up -d --wait db-metadata
+        docker compose run --rm db-grafana-role
+        set -a; . ./.env; set +a
+        as_grafana() {
+          docker compose exec -T -e PGPASSWORD="$GRAFANA_DB_PASSWORD" db-metadata \
+            psql -v ON_ERROR_STOP=1 -h db-metadata -U grafana_ro -d "$POSTGRES_DB" -c "$1"
+        }
+        as_grafana "SELECT count(*) FROM asn_registry, asn_signals, asn_whitelist"
+        for statement in "DELETE FROM asn_registry" "UPDATE asn_signals SET asn = 1" \
+                         "CREATE TABLE intruder (x int)" "DROP TABLE asn_whitelist"; do
+          if as_grafana "$statement"; then echo "allowed: $statement"; exit 1; fi
+        done
+        docker compose down -v
+
     - name: Build all service images
       run: docker compose build
 

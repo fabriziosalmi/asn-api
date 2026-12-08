@@ -20,10 +20,10 @@ datasources:
     type: postgres
     uid: postgres-asn
     url: asn_db_meta:5432
-    user: asn_admin
-    database: asn_registry
+    user: grafana_ro # SELECT only, see services/db-metadata/grafana_role.sh
+    database: ${POSTGRES_DB}
     jsonData:
       sslmode: "disable"
-      database: "asn_registry" # Redundant explicit definition for robustness
+      database: ${POSTGRES_DB} # Redundant explicit definition for robustness
     secureJsonData:
-      password: ${POSTGRES_PASSWORD}
+      password: ${GRAFANA_DB_PASSWORD}
