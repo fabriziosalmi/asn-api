@@ -36,6 +36,9 @@ formatter**; ruff is used for linting only.
   config (`nginx -t`), and builds all images.
 - Update `CHANGELOG.md` under a new version heading. Follow semver: new scoring
   signals or behavior changes are a **minor** bump, not a patch.
+- A release commit that changes `API_VERSION` also runs
+  `python3 scripts/sync_citation.py`, which moves `CITATION.cff` to the new version
+  and its day. The test suite checks it.
 - Never commit `.env` or secrets (`.gitignore` and a pre-commit hook guard this).
 
 ## Verifying runtime changes
