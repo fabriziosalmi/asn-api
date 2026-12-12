@@ -2,6 +2,12 @@
 
 All notable changes to the ASN Risk Intelligence Platform.
 
+## [Unreleased]
+### Security
+- The API no longer uses orjson. Every release up to 3.13.0 has memory-safety
+  defects (PYSEC-2026-4403 to 4406) and none fixes them. pydantic-core, already
+  installed with pydantic, writes the same JSON.
+
 ## [7.5.4] - Separate ClickHouse accounts (Dec 2026)
 ### Breaking
 - **`INGESTOR_DB_PASSWORD` is required.** Add it to `.env`, then run

@@ -1,7 +1,6 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 
 import time
-import orjson
 import httpx
 import dns.asyncresolver
 import ipaddress
@@ -27,9 +26,10 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
-from fastapi.responses import ORJSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
+from pydantic_core import from_json, to_json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from clickhouse_driver import Client
@@ -188,11 +188,23 @@ async def lifespan(app: FastAPI):
     logger.info("shutdown")
 
 
+class PydanticJSONResponse(JSONResponse):
+    """JSON written by pydantic-core, which pydantic already brings in.
+
+    It writes the bytes orjson wrote, NaN and infinity as null included. orjson
+    itself is gone: every release up to 3.13.0 has heap overflows in dumps() and
+    a use-after-free in loads() (PYSEC-2026-4403 to 4406), with no fixed one.
+    """
+
+    def render(self, content) -> bytes:
+        return to_json(content, inf_nan_mode="null")
+
+
 # --- App ---
 app = FastAPI(
     title="ASN Risk API",
     version=API_VERSION,
-    default_response_class=ORJSONResponse,
+    default_response_class=PydanticJSONResponse,
     description="""
     ## Autonomous System Risk Scoring API
 
@@ -317,8 +329,8 @@ class ErrorEnvelope(BaseModel):
 
 def error_response(
     status_code: int, code: str, message: str, request_id: str = ""
-) -> ORJSONResponse:
-    return ORJSONResponse(
+) -> PydanticJSONResponse:
+    return PydanticJSONResponse(
         status_code=status_code,
         content=ErrorEnvelope(
             error=message, code=code, request_id=request_id
@@ -509,7 +521,7 @@ async def request_middleware(request: Request, call_next):
 
             if current > settings.api_rate_limit:
                 ttl = await redis_client.ttl(rate_limit_key)
-                return ORJSONResponse(
+                return PydanticJSONResponse(
                     status_code=429,
                     content=ErrorEnvelope(
                         error=f"Rate limit exceeded. Try again in {ttl} seconds.",
@@ -628,7 +640,7 @@ async def health_check():
     if all(v == "up" for v in health["dependencies"].values()):
         return health
     return Response(
-        content=orjson.dumps(health), status_code=503, media_type="application/json"
+        content=to_json(health), status_code=503, media_type="application/json"
     )
 
 
@@ -790,7 +802,7 @@ async def get_asn_score(
         if cached:
             request.state.cache_hit = True
             response.headers["X-Cache-Tier"] = "L2"
-            data = orjson.loads(cached)
+            data = from_json(cached)
             # Hydrate L1
             l1_cache[cache_key] = data
 
@@ -931,7 +943,7 @@ async def get_asn_score(
 
     try:
         await redis_client.setex(
-            cache_key, settings.cache_ttl, orjson.dumps(response_data)
+            cache_key, settings.cache_ttl, to_json(response_data, inf_nan_mode="null")
         )
         # Sync to L1 Memory Cache
         l1_cache[cache_key] = response_data
@@ -1444,7 +1456,7 @@ async def get_peeringdb_info(asn: int, api_key: str = Depends(get_api_key)):
         # Check cache First
         cached_data = await redis_client.get(cache_key)
         if cached_data:
-            return orjson.loads(cached_data)
+            return from_json(cached_data)
 
         # Fetch from PeeringDB (no auth required for public data)
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -1474,7 +1486,7 @@ async def get_peeringdb_info(asn: int, api_key: str = Depends(get_api_key)):
 
             # Cache for 24 hours
             await redis_client.setex(
-                cache_key, PEERINGDB_CACHE_TTL, orjson.dumps(result)
+                cache_key, PEERINGDB_CACHE_TTL, to_json(result, inf_nan_mode="null")
             )
             return result
 

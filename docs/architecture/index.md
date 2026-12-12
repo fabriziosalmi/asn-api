@@ -225,7 +225,7 @@ Client
 │  4. L1 cache lookup                       │
 │  5. L2 Redis lookup                       │
 │  6. PostgreSQL/ClickHouse query (on miss) │
-│  7. ORJSONResponse serialization          │
+│  7. JSON serialization (pydantic-core)    │
 └──────────────────────────────────────────┘
 ```
 
