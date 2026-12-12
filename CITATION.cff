@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+type: software
+message: "If you use asn-api in research, benchmarks, or production documentation, please cite it as below."
+title: "asn-api"
+abstract: "ASN intelligence system"
+authors:
+  - family-names: "Salmi"
+    given-names: "Fabrizio"
+    alias: "fabriziosalmi"
+repository-code: "https://github.com/fabriziosalmi/asn-api"
+url: "https://github.com/fabriziosalmi/asn-api"
+license: "MIT"
+version: "7.5.4"
+date-released: "2026-12-08"
+keywords:
+  - "asn"
+  - "bgp"
+  - "network-security"
+  - "threat-intelligence"
+  - "api"
+  - "fastapi"
+  - "ip-lookup"
+  - "python"
+  - "cybersecurity"
+  - "security-tooling"
+  - "open-source"
