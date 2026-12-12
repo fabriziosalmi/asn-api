@@ -1,6 +1,6 @@
 # Copyright by Fabrizio Salmi (fabrizio.salmi@gmail.com)
 # Tests use realistic production-grade ASN data (Google/Cloudflare/RIPE NCC/M247)
-import orjson
+import json
 import logging
 import os
 import pytest
@@ -134,6 +134,7 @@ ASN_9009_M247_HIGH_RISK = {
 # Basic endpoint tests
 # ---------------------------------------------------------------------------
 
+
 def test_health_check(client):
     response = client.get("/health")
     assert response.status_code in [200, 503]
@@ -188,6 +189,7 @@ def test_auth_key_with_trailing_space_returns_403(client, api_key):
 # ---------------------------------------------------------------------------
 # Input validation
 # ---------------------------------------------------------------------------
+
 
 def test_invalid_asn_zero(client, api_key):
     response = client.get("/v1/asn/0", headers={"X-API-Key": api_key})
@@ -254,6 +256,7 @@ def test_history_pagination_params(client, api_key, mock_dependencies):
 # Score endpoint — Google AS15169
 # ---------------------------------------------------------------------------
 
+
 def test_get_asn_score_success(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_redis.get.return_value = None
@@ -261,7 +264,9 @@ def test_get_asn_score_success(client, api_key, mock_dependencies):
     scalar_mock = MagicMock()
     scalar_mock.scalar.side_effect = [75_000, 70_000]
     mock_pg_conn.execute.return_value = scalar_mock
-    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = ASN_15169_GOOGLE
+    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = (
+        ASN_15169_GOOGLE
+    )
 
     response = client.get("/v1/asn/15169", headers={"X-API-Key": api_key})
     assert response.status_code == 200
@@ -307,6 +312,7 @@ def test_get_asn_history_success(client, api_key, mock_dependencies):
 # Compare endpoint — Google (AS15169) vs Cloudflare (AS13335)
 # ---------------------------------------------------------------------------
 
+
 def test_compare_asns_success(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_pg_conn.execute.return_value.mappings.return_value.fetchall.return_value = [
@@ -340,6 +346,7 @@ def test_compare_asns_missing(client, api_key, mock_dependencies):
 # ---------------------------------------------------------------------------
 # Bulk risk check
 # ---------------------------------------------------------------------------
+
 
 def test_bulk_risk_check_success(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -383,6 +390,7 @@ def test_bulk_risk_check_high_risk_present(client, api_key, mock_dependencies):
 # ---------------------------------------------------------------------------
 # EDL feed — M247 (HIGH risk, Spamhaus-listed) + generic blocked ASN
 # ---------------------------------------------------------------------------
+
 
 def test_get_edl_feed(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -443,6 +451,7 @@ def test_peeringdb_info(mock_client_cls, client, api_key, mock_dependencies):
 # Domain risk — google.com resolves to real Google IP space (AS15169)
 # ---------------------------------------------------------------------------
 
+
 @patch("api.main.dns.asyncresolver.resolve", new_callable=AsyncMock)
 def test_domain_risk(mock_resolve, client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -451,10 +460,14 @@ def test_domain_risk(mock_resolve, client, api_key, mock_dependencies):
     mock_a.to_text.return_value = "142.250.185.46"  # real Google IP
 
     mock_txt = MagicMock()
-    mock_txt.to_text.return_value = '"15169 | 142.250.185.0/24 | US | arin | 2012-04-23"'
+    mock_txt.to_text.return_value = (
+        '"15169 | 142.250.185.0/24 | US | arin | 2012-04-23"'
+    )
 
     mock_resolve.side_effect = [[mock_a], [mock_txt]]
-    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = ASN_15169_GOOGLE
+    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = (
+        ASN_15169_GOOGLE
+    )
 
     response = client.get(
         "/v1/tools/domain-risk?domain=google.com",
@@ -470,7 +483,9 @@ def test_domain_risk(mock_resolve, client, api_key, mock_dependencies):
 
 
 @patch("api.main.dns.asyncresolver.resolve", new_callable=AsyncMock)
-def test_domain_risk_private_ip_rejected(mock_resolve, client, api_key, mock_dependencies):
+def test_domain_risk_private_ip_rejected(
+    mock_resolve, client, api_key, mock_dependencies
+):
     """RFC-1918 addresses must be rejected — SSRF protection."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
@@ -489,6 +504,7 @@ def test_domain_risk_private_ip_rejected(mock_resolve, client, api_key, mock_dep
 # Whitelist
 # ---------------------------------------------------------------------------
 
+
 def test_add_to_whitelist(client, admin_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
@@ -504,6 +520,7 @@ def test_add_to_whitelist(client, admin_key, mock_dependencies):
 # ---------------------------------------------------------------------------
 # WebSocket
 # ---------------------------------------------------------------------------
+
 
 def _refused(client, url, **kwargs):
     from starlette.websockets import WebSocketDisconnect
@@ -629,7 +646,7 @@ def test_get_asn_score_redis_cache_hit(client, api_key, mock_dependencies):
         },
         "details": [],
     }
-    mock_redis.get.return_value = orjson.dumps(cached_payload)
+    mock_redis.get.return_value = json.dumps(cached_payload).encode()
 
     response = client.get("/v1/asn/15169", headers={"X-API-Key": api_key})
     assert response.status_code == 200
@@ -642,14 +659,17 @@ def test_get_asn_score_redis_cache_hit(client, api_key, mock_dependencies):
 # UNKNOWN risk-level recalculation branch (line 715)
 # ---------------------------------------------------------------------------
 
-def test_get_asn_score_unknown_risk_becomes_critical(client, api_key, mock_dependencies):
+
+def test_get_asn_score_unknown_risk_becomes_critical(
+    client, api_key, mock_dependencies
+):
     """ASN with risk_level='UNKNOWN' and score < 50 should be promoted to CRITICAL."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_redis.get.return_value = None
 
     row = dict(ASN_9009_M247_HIGH_RISK)
-    row["risk_level"] = "UNKNOWN"   # force the recalc branch
-    row["total_score"] = 28         # < 50 → CRITICAL
+    row["risk_level"] = "UNKNOWN"  # force the recalc branch
+    row["total_score"] = 28  # < 50 → CRITICAL
 
     scalar_mock = MagicMock()
     scalar_mock.scalar.side_effect = [50_000, 5_000]
@@ -664,6 +684,7 @@ def test_get_asn_score_unknown_risk_becomes_critical(client, api_key, mock_depen
 # ---------------------------------------------------------------------------
 # Cache invalidation endpoint (lines 1049-1050)
 # ---------------------------------------------------------------------------
+
 
 def test_cache_invalidation(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -693,6 +714,7 @@ def test_cache_invalidation_key_not_present(client, api_key, mock_dependencies):
 # Peer pressure — full upstreams data path (lines 987-1033)
 # ---------------------------------------------------------------------------
 
+
 def test_peer_pressure_with_upstreams(client, api_key, mock_dependencies):
     """AS3333 (RIPE NCC) with two known upstreams: Cogent (AS174) and NTT (AS2914)."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -706,8 +728,8 @@ def test_peer_pressure_with_upstreams(client, api_key, mock_dependencies):
     my_score_row.fetchone.return_value = (95,)
 
     upstream_rows = [
-        {"asn": 174,  "name": "COGENT",   "total_score": 88, "risk_level": "LOW"},
-        {"asn": 2914, "name": "NTT-LTD",  "total_score": 90, "risk_level": "LOW"},
+        {"asn": 174, "name": "COGENT", "total_score": 88, "risk_level": "LOW"},
+        {"asn": 2914, "name": "NTT-LTD", "total_score": 90, "risk_level": "LOW"},
     ]
 
     execute_results = [MagicMock(), MagicMock()]
@@ -715,6 +737,7 @@ def test_peer_pressure_with_upstreams(client, api_key, mock_dependencies):
     execute_results[1].mappings.return_value.fetchall.return_value = upstream_rows
 
     call_count = [0]
+
     async def _execute_side_effect(query, params=None):
         idx = call_count[0]
         call_count[0] += 1
@@ -754,6 +777,7 @@ def test_peer_pressure_ch_unavailable(client, api_key, mock_dependencies):
 # History — ClickHouse unavailable returns 503 (lines 833-835)
 # ---------------------------------------------------------------------------
 
+
 def test_get_asn_history_ch_unavailable(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_ch_execute.side_effect = Exception("ClickHouse connection refused")
@@ -765,6 +789,7 @@ def test_get_asn_history_ch_unavailable(client, api_key, mock_dependencies):
 # ---------------------------------------------------------------------------
 # PeeringDB — not found, cache hit, upstream 502, network error
 # ---------------------------------------------------------------------------
+
 
 @patch("api.main.httpx.AsyncClient")
 def test_peeringdb_not_found(mock_client_cls, client, api_key, mock_dependencies):
@@ -790,7 +815,7 @@ def test_peeringdb_redis_cache_hit(client, api_key, mock_dependencies):
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
     cached = {"asn": 15169, "found": True, "peeringdb_data": {"type": "Content"}}
-    mock_redis.get.return_value = orjson.dumps(cached)
+    mock_redis.get.return_value = json.dumps(cached).encode()
 
     response = client.get("/v1/asn/15169/peeringdb", headers={"X-API-Key": api_key})
     assert response.status_code == 200
@@ -798,7 +823,9 @@ def test_peeringdb_redis_cache_hit(client, api_key, mock_dependencies):
 
 
 @patch("api.main.httpx.AsyncClient")
-def test_peeringdb_upstream_error_502(mock_client_cls, client, api_key, mock_dependencies):
+def test_peeringdb_upstream_error_502(
+    mock_client_cls, client, api_key, mock_dependencies
+):
     """PeeringDB returns non-200 → 502."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_redis.get.return_value = None
@@ -814,9 +841,12 @@ def test_peeringdb_upstream_error_502(mock_client_cls, client, api_key, mock_dep
 
 
 @patch("api.main.httpx.AsyncClient")
-def test_peeringdb_network_error_503(mock_client_cls, client, api_key, mock_dependencies):
+def test_peeringdb_network_error_503(
+    mock_client_cls, client, api_key, mock_dependencies
+):
     """Network failure to PeeringDB → 503."""
     import httpx as _httpx
+
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
     mock_redis.get.return_value = None
 
@@ -832,8 +862,11 @@ def test_peeringdb_network_error_503(mock_client_cls, client, api_key, mock_depe
 # Domain risk — unresolvable Cymru TXT (line 1263)
 # ---------------------------------------------------------------------------
 
+
 @patch("api.main.dns.asyncresolver.resolve", new_callable=AsyncMock)
-def test_domain_risk_cymru_lookup_fails(mock_resolve, client, api_key, mock_dependencies):
+def test_domain_risk_cymru_lookup_fails(
+    mock_resolve, client, api_key, mock_dependencies
+):
     """When Cymru TXT lookup fails the endpoint still returns a partial response."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
@@ -841,9 +874,10 @@ def test_domain_risk_cymru_lookup_fails(mock_resolve, client, api_key, mock_depe
     mock_a.to_text.return_value = "1.2.3.4"  # public IP — passes SSRF check
 
     import dns.exception as dns_exc
+
     mock_resolve.side_effect = [
-        [mock_a],               # A record succeeds
-        dns_exc.DNSException(), # TXT record fails
+        [mock_a],  # A record succeeds
+        dns_exc.DNSException(),  # TXT record fails
     ]
 
     response = client.get(
@@ -859,6 +893,7 @@ def test_domain_risk_cymru_lookup_fails(mock_resolve, client, api_key, mock_depe
 # ---------------------------------------------------------------------------
 # Bulk risk — unknown ASN path (line 951: ASN not in row_map)
 # ---------------------------------------------------------------------------
+
 
 def test_bulk_risk_check_unknown_asn(client, api_key, mock_dependencies):
     """ASNs not in the DB should appear in results with UNKNOWN level."""
@@ -882,6 +917,7 @@ def test_bulk_risk_check_unknown_asn(client, api_key, mock_dependencies):
 # Compare — invalid ASN values (lines 883-884)
 # ---------------------------------------------------------------------------
 
+
 def test_compare_invalid_asn_values(client, api_key):
     response = client.get(
         "/v1/tools/compare?asn_a=0&asn_b=15169",
@@ -893,6 +929,7 @@ def test_compare_invalid_asn_values(client, api_key):
 # ---------------------------------------------------------------------------
 # Compat routes smoke-test (lines 1067-1102)
 # ---------------------------------------------------------------------------
+
 
 def test_compat_asn_score_route(client, api_key, mock_dependencies):
     """/asn/{asn} legacy route should delegate to the v1 handler."""
@@ -922,6 +959,7 @@ def test_compat_whitelist_route(client, admin_key, mock_dependencies):
 # Penalty/signal branches — triggered by M247-like high-risk ASN data
 # Lines 502, 518, 526, 578, 586
 # ---------------------------------------------------------------------------
+
 
 def test_get_asn_score_rpki_unknown_penalty(client, api_key, mock_dependencies):
     """rpki_unknown_percent > 50 → RPKI_UNKNOWN penalty in response."""
@@ -1022,6 +1060,7 @@ def test_get_asn_score_no_peeringdb_penalty(client, api_key, mock_dependencies):
 # UNKNOWN risk_level → LOW/MEDIUM remap branch (score >= 70)  line 708-709
 # ---------------------------------------------------------------------------
 
+
 def test_get_asn_score_unknown_risk_becomes_low(client, api_key, mock_dependencies):
     """risk_level=UNKNOWN + score >= 90 → 'LOW'."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -1063,6 +1102,7 @@ def test_get_asn_score_unknown_risk_becomes_medium(client, api_key, mock_depende
 # ---------------------------------------------------------------------------
 # ETag / 304 Not Modified (lines 622, 640-642, 644-649)
 # ---------------------------------------------------------------------------
+
 
 def test_get_asn_score_etag_304(client, api_key, mock_dependencies):
     """If-None-Match matching the current ETag must return 304."""
@@ -1107,7 +1147,7 @@ def test_get_asn_score_etag_304(client, api_key, mock_dependencies):
         },
         "details": [],
     }
-    mock_redis.get.return_value = orjson.dumps(payload)
+    mock_redis.get.return_value = json.dumps(payload).encode()
 
     # First call to discover the ETag
     r1 = client.get("/v1/asn/15169", headers={"X-API-Key": api_key})
@@ -1127,20 +1167,23 @@ def test_get_asn_score_etag_304(client, api_key, mock_dependencies):
 # total_count cached in Redis (lines 670-671) + setex branch (684)
 # ---------------------------------------------------------------------------
 
+
 def test_get_asn_score_with_total_count_cached(client, api_key, mock_dependencies):
     """When redis has stats:asn_total_count cached the DB count query is skipped."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
 
     # redis.get is called twice: once for score cache, once for stats:asn_total_count
     mock_redis.get.side_effect = [
-        None,      # score cache miss
-        "80000",   # total_count_cached hit (decode_responses=True → str)
+        None,  # score cache miss
+        "80000",  # total_count_cached hit (decode_responses=True → str)
     ]
 
     scalar_mock = MagicMock()
     scalar_mock.scalar.return_value = 70_000  # c_lower only (no t_count query)
     mock_pg_conn.execute.return_value = scalar_mock
-    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = ASN_15169_GOOGLE
+    mock_pg_conn.execute.return_value.mappings.return_value.fetchone.return_value = (
+        ASN_15169_GOOGLE
+    )
 
     response = client.get("/v1/asn/15169", headers={"X-API-Key": api_key})
     assert response.status_code == 200
@@ -1150,6 +1193,7 @@ def test_get_asn_score_with_total_count_cached(client, api_key, mock_dependencie
 # ---------------------------------------------------------------------------
 # Whitelist DB exception → 500  (lines 864-869)
 # ---------------------------------------------------------------------------
+
 
 def test_add_to_whitelist_db_error(client, admin_key, mock_dependencies):
     """When the DB write fails the endpoint returns 500."""
@@ -1172,6 +1216,7 @@ def test_add_to_whitelist_db_error(client, admin_key, mock_dependencies):
 # Peer pressure — upstream not in score_map → Unknown fallback (lines 1021-1030)
 # ---------------------------------------------------------------------------
 
+
 def test_peer_pressure_upstream_not_in_db(client, api_key, mock_dependencies):
     """Upstream ASN exists in BGP data but is not in our score table → UNKNOWN fallback."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -1180,8 +1225,10 @@ def test_peer_pressure_upstream_not_in_db(client, api_key, mock_dependencies):
     mock_ch_execute.return_value = [(174, 8)]
 
     execute_results = [MagicMock(), MagicMock()]
-    execute_results[0].fetchone.return_value = (90,)   # my score
-    execute_results[1].mappings.return_value.fetchall.return_value = []  # empty — AS174 not scored
+    execute_results[0].fetchone.return_value = (90,)  # my score
+    execute_results[1].mappings.return_value.fetchall.return_value = (
+        []
+    )  # empty — AS174 not scored
 
     call_count = [0]
 
@@ -1204,10 +1251,14 @@ def test_peer_pressure_upstream_not_in_db(client, api_key, mock_dependencies):
 # Compat routes — history and upstreams (lines 1078, 1102)
 # ---------------------------------------------------------------------------
 
+
 def test_compat_history_route(client, api_key, mock_dependencies):
     """/asn/{asn}/history legacy route."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
-    mock_ch_execute.side_effect = [[[2]], [("2024-01-14 00:00:00", 95), ("2024-01-15 00:00:00", 96)]]
+    mock_ch_execute.side_effect = [
+        [[2]],
+        [("2024-01-14 00:00:00", 95), ("2024-01-15 00:00:00", 96)],
+    ]
 
     response = client.get("/asn/15169/history", headers={"X-API-Key": api_key})
     assert response.status_code != 404
@@ -1241,6 +1292,7 @@ def test_compat_bulk_risk_check_route(client, api_key, mock_dependencies):
 # EDL feed DB error → 500 (lines 1124-1127)
 # ---------------------------------------------------------------------------
 
+
 def test_edl_feed_db_error_returns_500(client, api_key, mock_dependencies):
     """When the DB raises during EDL generation the endpoint returns 500."""
     mock_redis, mock_pg, mock_ch, mock_pg_conn, mock_ch_execute = mock_dependencies
@@ -1249,6 +1301,7 @@ def test_edl_feed_db_error_returns_500(client, api_key, mock_dependencies):
     class _FailCtx:
         async def __aenter__(self):
             raise Exception("DB unavailable")
+
         async def __aexit__(self, *a):
             pass
 
@@ -1261,6 +1314,7 @@ def test_edl_feed_db_error_returns_500(client, api_key, mock_dependencies):
 # ---------------------------------------------------------------------------
 # Domain risk — DNS A-record resolution fails entirely (line 1263 else branch)
 # ---------------------------------------------------------------------------
+
 
 @patch("api.main.dns.asyncresolver.resolve", new_callable=AsyncMock)
 def test_domain_risk_dns_failure(mock_resolve, client, api_key, mock_dependencies):
@@ -1280,6 +1334,7 @@ def test_domain_risk_dns_failure(mock_resolve, client, api_key, mock_dependencie
 # ---------------------------------------------------------------------------
 # Health check degraded / 503 path (lines 466-468, 472)
 # ---------------------------------------------------------------------------
+
 
 def test_health_check_degraded(client, mock_dependencies):
     """When Redis is unreachable health returns 503."""
@@ -1410,7 +1465,6 @@ def test_query_string_key_is_redacted_from_server_logs():
     assert "api_key=***&x=1" in record.getMessage()
 
 
-
 def test_whitelisting_an_unseen_asn_creates_its_registry_row_first(
     client, admin_key, mock_dependencies
 ):
@@ -1467,18 +1521,14 @@ def test_every_named_key_reads(client, api_key, mock_dependencies, named_keys):
         assert _edl_status(client, key) == 200
 
 
-def test_removing_an_entry_revokes_that_key_only(
-    client, mock_dependencies, named_keys
-):
+def test_removing_an_entry_revokes_that_key_only(client, mock_dependencies, named_keys):
     mock_dependencies[3].execute.return_value.fetchall.return_value = []
     with patch.object(named_keys, "api_read_keys", f"soc:{SOC_KEY}"):
         assert _edl_status(client, EDL_KEY) == 403
         assert _edl_status(client, SOC_KEY) == 200
 
 
-def test_a_named_key_cannot_change_the_whitelist(
-    client, mock_dependencies, named_keys
-):
+def test_a_named_key_cannot_change_the_whitelist(client, mock_dependencies, named_keys):
     assert _whitelist(client, EDL_KEY).status_code == 403
     mock_dependencies[3].execute.assert_not_called()
 
@@ -1522,3 +1572,11 @@ def test_bad_read_keys_stop_startup_without_quoting_them(value, reason):
         Settings(api_read_keys=value)
     for secret in (EDL_KEY, SOC_KEY, os.environ["API_SECRET_KEY"]):
         assert secret not in str(failed.value)
+
+
+def test_json_is_compact_utf8_and_writes_nan_as_null():
+    """What orjson wrote, and the clients of the API still read."""
+    from main import PydanticJSONResponse
+
+    body = PydanticJSONResponse({"name": "Société", "score": float("nan")}).body
+    assert body == '{"name":"Société","score":null}'.encode()
